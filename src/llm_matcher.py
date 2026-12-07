@@ -10,7 +10,7 @@ import json
 import os
 from typing import Any
 
-MODEL_NAME = "gemini-2.5-flash"
+DEFAULT_MODEL = os.environ.get("GEMINI_MODEL", "gemini-2.5-flash")
 
 
 def _get_client(api_key: str | None = None):
@@ -146,7 +146,12 @@ def _extract_response_text(response: Any) -> str:
     raise ValueError("Gemini response did not contain text output.")
 
 
-def evaluate_job(resume_text: str, job: dict[str, Any], api_key: str | None = None) -> dict[str, Any]:
+def evaluate_job(
+    resume_text: str,
+    job: dict[str, Any],
+    api_key: str | None = None,
+    model: str | None = None,
+) -> dict[str, Any]:
     """Evaluate a job against resume text and return validated match JSON."""
     if not resume_text or not resume_text.strip():
         raise ValueError("resume_text is empty; cannot evaluate job.")
@@ -155,6 +160,7 @@ def evaluate_job(resume_text: str, job: dict[str, Any], api_key: str | None = No
 
     client = _get_client(api_key=api_key)
     prompt = _build_prompt(resume_text, job)
+    model_name = model or os.environ.get("GEMINI_MODEL") or DEFAULT_MODEL
 
     # Build config compatible with google-genai SDK.
     config: Any
@@ -169,7 +175,7 @@ def evaluate_job(resume_text: str, job: dict[str, Any], api_key: str | None = No
         config = {"response_mime_type": "application/json", "temperature": 0.2}
 
     response = client.models.generate_content(
-        model=MODEL_NAME,
+        model=model_name,
         contents=prompt,
         config=config,
     )

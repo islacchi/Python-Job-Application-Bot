@@ -55,6 +55,11 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         default="data/applications.db",
         help="Path to SQLite database (default: data/applications.db)",
     )
+    parser.add_argument(
+        "--model",
+        default=os.environ.get("GEMINI_MODEL", "gemini-2.5-flash"),
+        help="Gemini model name (default: gemini-2.5-flash, or GEMINI_MODEL env var)",
+    )
     return parser.parse_args(argv)
 
 
@@ -151,7 +156,7 @@ def main(argv: list[str] | None = None) -> int:
 
     print(f"[main] Resume extraction method used: {extraction_method}")
     print(f"[main] Loaded {len(jobs)} job(s) from {csv_path}")
-    print(f"[main] Mode: {'SEND' if args.send else 'DRY-RUN'} | min_score={args.min_score} | interactive={args.interactive}")
+    print(f"[main] Mode: {'SEND' if args.send else 'DRY-RUN'} | min_score={args.min_score} | interactive={args.interactive} | model={args.model}")
 
     sender_email = (os.environ.get("GMAIL_ADDRESS") or "").strip()
     app_password = (os.environ.get("GMAIL_APP_PASSWORD") or "").strip()
@@ -179,7 +184,7 @@ def main(argv: list[str] | None = None) -> int:
 
         print(f"\n[eval] Evaluating: {company} / {role} <{recipient}>")
         try:
-            result = evaluate_job(resume_text, job)
+            result = evaluate_job(resume_text, job, model=args.model)
         except Exception as e:
             print(f"[error] LLM evaluation failed for {company} / {role}: {e}", file=sys.stderr)
             skipped += 1

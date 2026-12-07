@@ -1,15 +1,29 @@
 # job-apply-bot
 
-A modular Python CLI that automates job application evaluation, cover letter drafting, email sending, and application tracking.
+`job-apply-bot` is a modular Python CLI that automates job application evaluation, cover-letter drafting, email sending, and application tracking.
 
-## Core rule: dynamic resume extraction (no hardcoded profile data)
+It reads a resume PDF, compares it against job rows from a CSV, asks Gemini to score the fit and draft a tailored application email, then (optionally) sends the email with your resume attached via Gmail SMTP. All results are logged in a local SQLite database.
 
-The bot does **not** hardcode applicant name, contact details, skills, or projects. At runtime it extracts text from the resume PDF you provide (`--resume`, default `data/resume.pdf`) and feeds that extracted text to the LLM.
+## Key behavior (important)
+
+- **No hardcoded applicant profile data.** The app does **not** hardcode your name, email, phone, skills, or projects.
+- Applicant details are **extracted dynamically at runtime** from the resume PDF you pass via `--resume` (default: `data/resume.pdf`).
+- The LLM is instructed to use **only** the extracted resume text and to **never invent experience**.
+- Default mode is **dry-run** (no emails are sent unless you pass `--send`).
+
+## Features
+
+- Multi-tier resume extraction with fallback: `pypdf` -> `pdfplumber` -> Tesseract OCR (`pdf2image` + `pytesseract`)
+- SHA-256 resume caching in SQLite (avoids re-parsing/OCR when the same PDF is used again)
+- Gemini-powered job evaluation + draft generation (strict JSON response)
+- Gmail SMTP send with resume PDF attachment
+- SQLite tracking + deduplication (skips recipients already marked `sent`)
+- CLI flags for resume path, CSV path, score threshold, dry-run/send, interactive approval, and forced OCR
 
 ## Project structure
 
 ```text
-job-apply-bot/
+.
 ├── data/
 │   ├── jobs.csv              # Input queue (company, role, hr_email, job_description)
 │   └── applications.db       # Auto-created SQLite database
@@ -20,105 +34,239 @@ job-apply-bot/
 │   ├── llm_matcher.py        # Gemini matcher (dynamic JSON output)
 │   └── mailer.py             # Gmail SMTP_SSL sender with PDF attachment
 ├── main.py                   # CLI entrypoint
-├── .env.example
+├── .env.example              # Environment variable template
 ├── requirements.txt
 └── README.md
 ```
 
-## Setup
+## Requirements
 
-### 1. Python environment
+- Python 3.10+ (recommended)
+- A Gemini API key (Google AI Studio)
+- A Gmail account + Gmail App Password (only required if you want to actually send emails)
+- Optional (only for scanned/image PDFs): Tesseract OCR + Poppler
+
+## 1) Setup
+
+### 1.1 Create and activate a virtual environment (Windows PowerShell)
 
 ```powershell
 python -m venv .venv
 .\.venv\Scripts\Activate.ps1
+```
+
+If PowerShell blocks activation, run this once in the same shell and retry:
+
+```powershell
+Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass
+.\.venv\Scripts\Activate.ps1
+```
+
+### 1.2 Install Python dependencies
+
+```powershell
 pip install -r requirements.txt
 ```
 
-### 2. Environment variables
+## 2) Configure environment variables
 
-Copy `.env.example` to `.env` and fill in values:
+### 2.1 Create your `.env` file
 
-```env
-GEMINI_API_KEY=your_gemini_api_key_here
-GMAIL_ADDRESS=you@gmail.com
-GMAIL_APP_PASSWORD=your_gmail_app_password_here
+```powershell
+Copy-Item .env.example .env
 ```
 
-Notes:
-- `GMAIL_APP_PASSWORD` must be a Gmail **App Password** (not your normal password). Google Account 2-Step Verification is required.
+Edit `.env`:
+
+```env
+GEMINI_API_KEY=your_real_gemini_api_key
+# Optional: override the Gemini model (useful if the default is unavailable for your account)
+# GEMINI_MODEL=gemini-3.5-flash-lite
+
+GMAIL_ADDRESS=you@gmail.com
+GMAIL_APP_PASSWORD=your_gmail_app_password
+```
+
+### 2.2 Notes on credentials
+
+- `GEMINI_API_KEY`: required for evaluation/drafting (including dry-runs).
+- `GMAIL_ADDRESS` and `GMAIL_APP_PASSWORD`: required only when using `--send`.
+- `GMAIL_APP_PASSWORD` must be a **Gmail App Password** (not your normal Gmail password). App Passwords require 2-Step Verification on the Google account.
 - Never commit `.env`.
 
-### 3. System dependencies for OCR fallback (Tesseract + Poppler)
+## 3) Prepare your input files
 
-The resume parser uses a 3-tier fallback:
+### 3.1 Resume PDF
+
+Place your resume at:
+
+```text
+data/resume.pdf
+```
+
+Or pass a different file with `--resume`:
+
+```powershell
+python main.py --resume "C:\path\to\your_resume.pdf"
+```
+
+The resume is parsed at runtime. The extracted text is cached in SQLite by file hash (SHA-256), so unchanged resumes are not re-parsed on every run.
+
+### 3.2 Jobs CSV
+
+Edit `data/jobs.csv` (or provide another CSV with `--csv`). Required columns:
+
+```csv
+company,role,hr_email,job_description
+```
+
+Example:
+
+```csv
+company,role,hr_email,job_description
+Acme Automation,Backend Automation Developer,hr@acmeautomation.example,"Build Python services, integrate APIs, automate workflows, and maintain data pipelines."
+```
+
+## 4) Optional: OCR setup (only for scanned/image PDFs)
+
+The parser tries text extraction in this order:
+
 1. `pypdf`
-2. `pdfplumber` (if extracted text is too small)
-3. Tesseract OCR via `pdf2image` + `pytesseract` (for scanned/image PDFs)
+2. `pdfplumber` (fallback if text is too small/empty)
+3. Tesseract OCR via `pdf2image` + `pytesseract` (fallback for scanned/image PDFs)
 
-OCR fallback requires native binaries:
+If your PDF has selectable text, OCR is usually not needed.
 
-- **Tesseract OCR**
-  - Windows: install from UB Mannheim build or `winget install UB-Mannheim.TesseractOCR`
-  - Ensure `tesseract.exe` is on PATH (or configure pytesseract path)
-- **Poppler** (needed by `pdf2image` to render PDF pages)
-  - Windows: install Poppler and add its `bin` folder to PATH
-  - Alternatively set `POPPLER_PATH` env var to the Poppler `bin` directory
+### 4.1 Install Tesseract OCR
 
-If OCR is triggered but Tesseract/Poppler are missing, the app exits with a clear error message explaining what to install.
+- Windows (example): install UB Mannheim Tesseract or use:
+  ```powershell
+  winget install UB-Mannheim.TesseractOCR
+  ```
+- Ensure `tesseract` is available on PATH.
 
-## Usage
+### 4.2 Install Poppler
 
-Dry run (default, no email sent):
+`pdf2image` needs Poppler to render PDF pages.
+
+- Install Poppler on Windows and add its `bin` folder to PATH, **or**
+- Set a `POPPLER_PATH` environment variable pointing to Poppler's `bin` directory.
+
+If OCR is triggered but Tesseract/Poppler is missing, the app will stop with a clear error message telling you what's missing.
+
+## 5) Usage
+
+> Tip: Run commands from the project root with the virtual environment activated.
+
+### 5.1 Quick smoke tests (safe, no API calls, no emails)
+
+```powershell
+python -m unittest discover -s tests -v
+python main.py --help
+```
+
+### 5.2 Dry-run (recommended first test, no emails sent)
+
+This evaluates jobs and drafts emails, but **does not send** anything.
 
 ```powershell
 python main.py --resume data/resume.pdf --csv data/jobs.csv --min-score 70
 ```
 
-Interactive review (prompt per qualifying job):
+What happens:
+- Resume is extracted (or loaded from cache)
+- Each job is scored by Gemini against the extracted resume text
+- Draft subject/body is printed
+- Qualifying drafts are logged to SQLite as `dry_run`
+
+### 5.3 Interactive dry-run (review each draft)
 
 ```powershell
 python main.py --interactive
 ```
 
-Actually send emails (after review/gating):
+For each qualifying job you will be prompted:
+
+```text
+[s]end / [k]ip / [q]uit
+```
+
+- `s` = approve (sends only if `--send` is also passed; otherwise logs as dry-run)
+- `k` = skip this job
+- `q` = quit the batch
+
+### 5.4 Actually send emails
+
+Only after the dry-run output looks correct:
 
 ```powershell
 python main.py --send --interactive
 ```
 
-Force OCR extraction (bypass resume cache):
+This uses Gmail SMTP SSL (`smtp.gmail.com:465`) and attaches your resume PDF. The sender display name and attachment filename are derived from the applicant name extracted from the resume.
+
+### 5.5 Force OCR (bypass cache)
 
 ```powershell
 python main.py --force-ocr
 ```
 
-### CLI options
+Use this to test OCR extraction or force a fresh OCR pass even if the resume hash is already cached.
 
-- `--resume <path>`: resume PDF path (default: `data/resume.pdf`)
-- `--csv <path>`: jobs CSV path (default: `data/jobs.csv`)
-- `--min-score <int>`: minimum fit score to qualify (default: `70`)
-- `--send`: actually send emails (default is dry-run)
-- `--interactive`: prompt `[s]end / [k]ip / [q]uit` for each qualifying draft
-- `--force-ocr`: bypass cache and force OCR extraction
+### 5.6 Override the Gemini model
 
-## Data & behavior
+If the default model is unavailable for your API key/account, pass a model explicitly:
 
-- `data/applications.db` is created automatically.
-- `resume_cache` table caches extracted resume text by SHA-256 hash of the PDF (avoids repeated OCR).
-- `applications` table logs each processed application (`dry_run`, `sent`, `skipped`) and dedupes by `recipient_email` (skips emails already marked `sent`).
-- The LLM is instructed to use only extracted resume content and never invent experience.
+```powershell
+python main.py --model gemini-3.5-flash-lite
+```
 
-## Smoke tests
+Or set `GEMINI_MODEL` in `.env`.
 
-Run unit/smoke tests:
+## CLI options
+
+- `--resume <path>`: Resume PDF path (default: `data/resume.pdf`)
+- `--csv <path>`: Jobs CSV path (default: `data/jobs.csv`)
+- `--min-score <int>`: Minimum fit score (1-100) to qualify (default: `70`)
+- `--send`: Actually send emails (default is dry-run)
+- `--interactive`: Prompt `[s]end / [k]ip / [q]uit` for each qualifying draft
+- `--force-ocr`: Bypass cache and force Tesseract OCR extraction
+- `--db <path>`: SQLite DB path (default: `data/applications.db`)
+- `--model <name>`: Gemini model name (default: `gemini-2.5-flash`, or `GEMINI_MODEL`)
+
+## Data, caching, and deduplication
+
+The app auto-creates `data/applications.db` with two tables:
+
+- `applications`: logs processed applications
+  - columns: `id`, `company`, `role`, `recipient_email` (UNIQUE), `fit_score`, `subject`, `body`, `status` (`dry_run`, `sent`, `skipped`), `applied_at` (ISO timestamp)
+- `resume_cache`: caches resume extraction
+  - columns: `file_hash` (PRIMARY KEY), `extracted_text`, `extraction_method`, `updated_at`
+
+Behavior:
+- If a `recipient_email` was already marked as `sent`, the job is skipped.
+- Resume extraction is cached by SHA-256 hash of the PDF file. If the PDF changes, a new hash is computed and extraction runs again.
+- `--force-ocr` bypasses the cache and forces OCR.
+
+## Troubleshooting
+
+- **`GEMINI_API_KEY is missing`**: create `.env` and set `GEMINI_API_KEY`.
+- **Gemini `404 NOT_FOUND` / model unavailable**: run with `--model <available-model>` or set `GEMINI_MODEL` in `.env`.
+- **`--send requires GMAIL_ADDRESS and GMAIL_APP_PASSWORD`**: add Gmail credentials to `.env` (App Password required).
+- **Tesseract/Poppler error during OCR**: install the missing dependency and ensure it’s on PATH (or set `POPPLER_PATH`).
+- **No text extracted / poor extraction**: try `--force-ocr` (for scanned PDFs) and confirm Tesseract/Poppler are installed.
+- **Want to test safely before sending**: use dry-run (default) and `--interactive`; test with your own email address in `data/jobs.csv` before real outreach.
+
+## Development / tests
+
+Run unit tests:
 
 ```powershell
 python -m unittest discover -s tests -v
 ```
 
-Quick CLI check:
-
-```powershell
-python main.py --help
-```
+The tests cover:
+- DB table creation and `resume_cache` round-trip
+- Resume parser fallback logic and OCR-missing-dependency handling (mocked)
+- LLM response validation (mocked)
+- Mailer message/attachment/sending behavior (mocked)
