@@ -1,0 +1,3 @@
+company,role,hr_email,job_description
+Acme Automation,Backend Automation Developer,hr@acmeautomation.example,"We are looking for a Backend Automation Developer to build Python services, integrate APIs, automate workflows, and maintain data pipelines. Experience with SQL, REST APIs, scripting, PDF/document processing, and LLM-powered tooling is a plus."
+Nimbus Mobile Studio,Senior iOS Swift Engineer,careers@nimbusmobile.example,"Seeking a Senior iOS Engineer with 5+ years of Swift, SwiftUI, UIKit, CoreData, and App Store deployment experience. You will own native iPhone app architecture, performance tuning, and CI for Xcode projects."

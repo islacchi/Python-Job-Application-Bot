@@ -1,0 +1,97 @@
+import os
+import sqlite3
+import tempfile
+import unittest
+
+from src.db import get_cached_resume, init_db, is_already_sent, log_application, upsert_resume_cache
+
+
+class TestDB(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.db_path = os.path.join(self.tmp.name, "applications.db")
+        self.conn = init_db(self.db_path)
+
+    def tearDown(self):
+        self.conn.close()
+        self.tmp.cleanup()
+
+    def test_init_db_creates_tables(self):
+        cur = self.conn.cursor()
+        cur.execute("SELECT name FROM sqlite_master WHERE type='table'")
+        names = {row[0] for row in cur.fetchall()}
+        self.assertIn("applications", names)
+        self.assertIn("resume_cache", names)
+
+    def test_resume_cache_round_trip(self):
+        self.assertIsNone(get_cached_resume(self.conn, "abc123"))
+        upsert_resume_cache(self.conn, "abc123", "Resume text here", "pypdf")
+        cached = get_cached_resume(self.conn, "abc123")
+        self.assertIsNotNone(cached)
+        self.assertEqual(cached["extracted_text"], "Resume text here")
+        self.assertEqual(cached["extraction_method"], "pypdf")
+
+        # update existing
+        upsert_resume_cache(self.conn, "abc123", "Updated text", "tesseract_ocr")
+        cached2 = get_cached_resume(self.conn, "abc123")
+        self.assertEqual(cached2["extracted_text"], "Updated text")
+        self.assertEqual(cached2["extraction_method"], "tesseract_ocr")
+
+    def test_is_already_sent_and_log_application(self):
+        email = "hr@example.com"
+        self.assertFalse(is_already_sent(self.conn, email))
+
+        log_application(
+            self.conn,
+            company="Acme",
+            role="Backend Dev",
+            recipient_email=email,
+            fit_score=85,
+            subject="Subject",
+            body="Body",
+            status="dry_run",
+            applied_at="2026-01-01T00:00:00+00:00",
+        )
+        # dry_run should not count as sent
+        self.assertFalse(is_already_sent(self.conn, email))
+
+        # log sent for different email
+        log_application(
+            self.conn,
+            company="Acme2",
+            role="Backend Dev",
+            recipient_email="sent@example.com",
+            fit_score=90,
+            subject="S",
+            body="B",
+            status="sent",
+            applied_at="2026-01-01T00:00:00+00:00",
+        )
+        self.assertTrue(is_already_sent(self.conn, "sent@example.com"))
+
+    def test_recipient_email_unique(self):
+        log_application(
+            self.conn,
+            company="Acme",
+            role="Dev",
+            recipient_email="dupe@example.com",
+            fit_score=70,
+            subject="S",
+            body="B",
+            status="dry_run",
+        )
+        with self.assertRaises(sqlite3.IntegrityError):
+            log_application(
+                self.conn,
+                company="Acme",
+                role="Dev2",
+                recipient_email="dupe@example.com",
+                fit_score=71,
+                subject="S2",
+                body="B2",
+                status="dry_run",
+            )
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -1,0 +1,140 @@
+"""SQLite database helpers for job-apply-bot.
+
+Tables:
+- applications: tracks evaluated/sent applications (recipient_email UNIQUE for dedupe)
+- resume_cache: caches extracted resume text by SHA-256 hash
+"""
+
+from __future__ import annotations
+
+import sqlite3
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any, Optional
+
+
+def _utc_now_iso() -> str:
+    return datetime.now(timezone.utc).isoformat()
+
+
+def get_connection(db_path: str) -> sqlite3.Connection:
+    """Open a SQLite connection with Row factory."""
+    Path(db_path).parent.mkdir(parents=True, exist_ok=True)
+    conn = sqlite3.connect(db_path)
+    conn.row_factory = sqlite3.Row
+    conn.execute("PRAGMA foreign_keys = ON")
+    return conn
+
+
+def init_db(db_path: str) -> sqlite3.Connection:
+    """Initialize the database (creating tables if needed) and return a connection."""
+    conn = get_connection(db_path)
+    cur = conn.cursor()
+    cur.execute(
+        """
+        CREATE TABLE IF NOT EXISTS applications (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            company TEXT NOT NULL,
+            role TEXT NOT NULL,
+            recipient_email TEXT NOT NULL UNIQUE,
+            fit_score INTEGER,
+            subject TEXT,
+            body TEXT,
+            status TEXT NOT NULL,
+            applied_at TEXT NOT NULL
+        )
+        """
+    )
+    cur.execute(
+        """
+        CREATE TABLE IF NOT EXISTS resume_cache (
+            file_hash TEXT PRIMARY KEY,
+            extracted_text TEXT NOT NULL,
+            extraction_method TEXT NOT NULL,
+            updated_at TEXT NOT NULL
+        )
+        """
+    )
+    conn.commit()
+    return conn
+
+
+def get_cached_resume(conn: sqlite3.Connection, file_hash: str) -> Optional[dict[str, Any]]:
+    """Return cached resume extraction for the given file hash, or None."""
+    cur = conn.execute(
+        "SELECT file_hash, extracted_text, extraction_method, updated_at FROM resume_cache WHERE file_hash = ?",
+        (file_hash,),
+    )
+    row = cur.fetchone()
+    if row is None:
+        return None
+    return dict(row)
+
+
+def upsert_resume_cache(
+    conn: sqlite3.Connection,
+    file_hash: str,
+    extracted_text: str,
+    extraction_method: str,
+) -> None:
+    """Insert or update cached resume extraction for a file hash."""
+    conn.execute(
+        """
+        INSERT INTO resume_cache (file_hash, extracted_text, extraction_method, updated_at)
+        VALUES (?, ?, ?, ?)
+        ON CONFLICT(file_hash) DO UPDATE SET
+            extracted_text = excluded.extracted_text,
+            extraction_method = excluded.extraction_method,
+            updated_at = excluded.updated_at
+        """,
+        (file_hash, extracted_text, extraction_method, _utc_now_iso()),
+    )
+    conn.commit()
+
+
+def is_already_sent(conn: sqlite3.Connection, recipient_email: str) -> bool:
+    """Return True if recipient_email has already been marked as sent."""
+    cur = conn.execute(
+        "SELECT 1 FROM applications WHERE recipient_email = ? AND status = 'sent' LIMIT 1",
+        (recipient_email.strip().lower(),),
+    )
+    return cur.fetchone() is not None
+
+
+def log_application(
+    conn: sqlite3.Connection,
+    *,
+    company: str,
+    role: str,
+    recipient_email: str,
+    fit_score: Optional[int],
+    subject: str,
+    body: str,
+    status: str,
+    applied_at: Optional[str] = None,
+) -> int:
+    """Log an application record. Returns the inserted row id.
+
+    Status should be one of: 'dry_run', 'sent', 'skipped'.
+    """
+    if status not in {"dry_run", "sent", "skipped"}:
+        raise ValueError(f"Invalid status: {status}")
+    ts = applied_at or _utc_now_iso()
+    cur = conn.execute(
+        """
+        INSERT INTO applications (company, role, recipient_email, fit_score, subject, body, status, applied_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+        """,
+        (
+            company,
+            role,
+            recipient_email.strip().lower(),
+            fit_score,
+            subject,
+            body,
+            status,
+            ts,
+        ),
+    )
+    conn.commit()
+    return int(cur.lastrowid)
