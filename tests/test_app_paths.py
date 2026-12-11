@@ -33,3 +33,17 @@ def test_portable_flag_file(monkeypatch, tmp_path):
 def test_resource_path_in_development():
     resolved = paths.resource_path("assets/icon.ico")
     assert resolved == paths.project_root() / "assets" / "icon.ico"
+
+
+def test_env_file_locations(monkeypatch, tmp_path):
+    monkeypatch.setenv("APPDATA", str(tmp_path / "roaming"))
+
+    monkeypatch.setenv("JOB_APPLY_BOT_PORTABLE", "1")
+    monkeypatch.setattr(paths, "project_root", lambda: tmp_path)
+    assert paths.env_file_path() == tmp_path / "data" / ".env"
+
+    monkeypatch.setenv("JOB_APPLY_BOT_PORTABLE", "0")
+    assert paths.env_file_path() == paths.project_root() / ".env"
+
+    monkeypatch.setattr(paths, "is_frozen", lambda: True)
+    assert paths.env_file_path() == tmp_path / "roaming" / "JobApplyBot" / ".env"

@@ -93,10 +93,13 @@ def default_csv_path() -> Path:
 def env_file_path() -> Path:
     """Location of the ``.env`` file with API/email credentials.
 
-    Development and portable builds use the project folder; installed builds
-    use the per-user data folder so the file stays writable.
+    Development uses the project folder, portable builds use ``data`` next to
+    the executable, and installed builds use the per-user data folder so the
+    file stays writable.
     """
-    if is_portable() or not is_frozen():
+    if is_portable():
+        return project_root() / "data" / ".env"
+    if not is_frozen():
         return project_root() / ".env"
     return app_data_dir() / ".env"
 
