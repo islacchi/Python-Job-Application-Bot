@@ -10,7 +10,11 @@ venv/
 
 # Local runtime data
 data/applications.db
+data/applications.db-wal
+data/applications.db-shm
 data/history.db
+data/history.db-wal
+data/history.db-shm
 portable.flag
 
 # Build artifacts

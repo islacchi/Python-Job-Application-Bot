@@ -25,6 +25,15 @@ def test_schema_tables_created(conn):
     assert {"runs", "run_items", "settings", "window_state"} <= names
 
 
+def test_connection_tuning(conn):
+    assert str(conn.execute("PRAGMA journal_mode").fetchone()[0]).lower() == "wal"
+    indexes = {
+        row["name"]
+        for row in conn.execute("SELECT name FROM sqlite_master WHERE type = 'index'")
+    }
+    assert {"idx_run_items_run_id", "idx_runs_started_at"} <= indexes
+
+
 def test_settings_roundtrip(conn):
     assert database.get_setting(conn, "missing") is None
     database.set_setting(conn, "app.model", "gemini-test")

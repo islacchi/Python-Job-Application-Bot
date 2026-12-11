@@ -18,11 +18,14 @@ def _utc_now_iso() -> str:
 
 
 def get_connection(db_path: str) -> sqlite3.Connection:
-    """Open a SQLite connection with Row factory."""
+    """Open a SQLite connection tuned for a local desktop app."""
     Path(db_path).parent.mkdir(parents=True, exist_ok=True)
-    conn = sqlite3.connect(db_path)
+    conn = sqlite3.connect(db_path, timeout=30)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA foreign_keys = ON")
+    conn.execute("PRAGMA journal_mode = WAL")
+    conn.execute("PRAGMA synchronous = NORMAL")
+    conn.execute("PRAGMA busy_timeout = 30000")
     return conn
 
 
@@ -54,6 +57,13 @@ def init_db(db_path: str) -> sqlite3.Connection:
             updated_at TEXT NOT NULL
         )
         """
+    )
+    cur.execute(
+        "CREATE INDEX IF NOT EXISTS idx_applications_recipient ON applications(recipient_email)"
+    )
+    cur.execute("CREATE INDEX IF NOT EXISTS idx_applications_status ON applications(status)")
+    cur.execute(
+        "CREATE INDEX IF NOT EXISTS idx_applications_applied_at ON applications(applied_at)"
     )
     conn.commit()
     return conn

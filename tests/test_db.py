@@ -23,6 +23,19 @@ class TestDB(unittest.TestCase):
         self.assertIn("applications", names)
         self.assertIn("resume_cache", names)
 
+    def test_connection_tuning_and_indexes(self):
+        mode = self.conn.execute("PRAGMA journal_mode").fetchone()[0]
+        self.assertEqual(str(mode).lower(), "wal")
+        indexes = {
+            row[0] for row in self.conn.execute("SELECT name FROM sqlite_master WHERE type='index'")
+        }
+        for expected in (
+            "idx_applications_recipient",
+            "idx_applications_status",
+            "idx_applications_applied_at",
+        ):
+            self.assertIn(expected, indexes)
+
     def test_resume_cache_round_trip(self):
         self.assertIsNone(get_cached_resume(self.conn, "abc123"))
         upsert_resume_cache(self.conn, "abc123", "Resume text here", "pypdf")
