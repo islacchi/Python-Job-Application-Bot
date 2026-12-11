@@ -10,6 +10,14 @@ venv/
 
 # Local runtime data
 data/applications.db
+data/history.db
+portable.flag
+
+# Build artifacts
+build/
+dist/
+installer/Output/
+*.zip
 
 # OS/editor
 .DS_Store

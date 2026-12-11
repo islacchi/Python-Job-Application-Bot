@@ -1,0 +1,253 @@
+"""SQLite storage for desktop-app state.
+
+The history database (``history.db``) is separate from the pipeline database
+(``applications.db``) and stores:
+
+* ``runs`` / ``run_items``: every batch executed from the desktop UI
+* ``settings``: user preferences (paths, model, score threshold, ...)
+* ``window_state``: saved window geometry and tab selection
+"""
+
+from __future__ import annotations
+
+import sqlite3
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any, Optional
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS runs (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    started_at TEXT NOT NULL,
+    finished_at TEXT,
+    mode TEXT NOT NULL,
+    min_score INTEGER NOT NULL,
+    model TEXT,
+    resume_path TEXT,
+    csv_path TEXT,
+    status TEXT NOT NULL,
+    evaluated INTEGER NOT NULL DEFAULT 0,
+    sent INTEGER NOT NULL DEFAULT 0,
+    dry_run INTEGER NOT NULL DEFAULT 0,
+    skipped INTEGER NOT NULL DEFAULT 0,
+    error TEXT
+);
+
+CREATE TABLE IF NOT EXISTS run_items (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    run_id INTEGER NOT NULL REFERENCES runs(id) ON DELETE CASCADE,
+    company TEXT,
+    role TEXT,
+    recipient_email TEXT,
+    fit_score INTEGER,
+    status TEXT NOT NULL,
+    subject TEXT,
+    body TEXT,
+    error TEXT,
+    created_at TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_run_items_run_id ON run_items(run_id);
+
+CREATE TABLE IF NOT EXISTS settings (
+    key TEXT PRIMARY KEY,
+    value TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS window_state (
+    key TEXT PRIMARY KEY,
+    value BLOB NOT NULL
+);
+"""
+
+
+def _utc_now_iso() -> str:
+    return datetime.now(timezone.utc).isoformat()
+
+
+def connect(db_path: str | Path) -> sqlite3.Connection:
+    """Open a history database connection."""
+    path = Path(db_path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    conn = sqlite3.connect(str(path))
+    conn.row_factory = sqlite3.Row
+    conn.execute("PRAGMA foreign_keys = ON")
+    return conn
+
+
+def init_history_db(db_path: str | Path) -> sqlite3.Connection:
+    """Open (and create if needed) the history database."""
+    conn = connect(db_path)
+    conn.executescript(SCHEMA)
+    conn.commit()
+    return conn
+
+
+# ---------------------------------------------------------------------------
+# Settings
+# ---------------------------------------------------------------------------
+
+def get_setting(conn: sqlite3.Connection, key: str, default: Optional[str] = None) -> Optional[str]:
+    row = conn.execute("SELECT value FROM settings WHERE key = ?", (key,)).fetchone()
+    return row["value"] if row is not None else default
+
+
+def set_setting(conn: sqlite3.Connection, key: str, value: str) -> None:
+    conn.execute(
+        """
+        INSERT INTO settings (key, value, updated_at) VALUES (?, ?, ?)
+        ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at
+        """,
+        (key, str(value), _utc_now_iso()),
+    )
+    conn.commit()
+
+
+def get_all_settings(conn: sqlite3.Connection) -> dict[str, str]:
+    rows = conn.execute("SELECT key, value FROM settings").fetchall()
+    return {row["key"]: row["value"] for row in rows}
+
+
+def delete_setting(conn: sqlite3.Connection, key: str) -> None:
+    conn.execute("DELETE FROM settings WHERE key = ?", (key,))
+    conn.commit()
+
+
+# ---------------------------------------------------------------------------
+# Window state
+# ---------------------------------------------------------------------------
+
+def save_window_state(conn: sqlite3.Connection, key: str, value: bytes) -> None:
+    conn.execute(
+        """
+        INSERT INTO window_state (key, value) VALUES (?, ?)
+        ON CONFLICT(key) DO UPDATE SET value = excluded.value
+        """,
+        (key, sqlite3.Binary(value)),
+    )
+    conn.commit()
+
+
+def load_window_state(conn: sqlite3.Connection, key: str) -> Optional[bytes]:
+    row = conn.execute("SELECT value FROM window_state WHERE key = ?", (key,)).fetchone()
+    if row is None:
+        return None
+    return bytes(row["value"])
+
+
+# ---------------------------------------------------------------------------
+# Runs
+# ---------------------------------------------------------------------------
+
+def start_run(
+    conn: sqlite3.Connection,
+    *,
+    mode: str,
+    min_score: int,
+    model: str,
+    resume_path: str,
+    csv_path: str,
+) -> int:
+    """Insert a run row in the ``running`` state and return its id."""
+    cur = conn.execute(
+        """
+        INSERT INTO runs (started_at, mode, min_score, model, resume_path, csv_path, status)
+        VALUES (?, ?, ?, ?, ?, ?, 'running')
+        """,
+        (_utc_now_iso(), mode, min_score, model, resume_path, csv_path),
+    )
+    conn.commit()
+    return int(cur.lastrowid)
+
+
+def finish_run(
+    conn: sqlite3.Connection,
+    run_id: int,
+    *,
+    status: str,
+    evaluated: int = 0,
+    sent: int = 0,
+    dry_run: int = 0,
+    skipped: int = 0,
+    error: Optional[str] = None,
+) -> None:
+    if status not in {"completed", "cancelled", "failed"}:
+        raise ValueError(f"Invalid run status: {status}")
+    conn.execute(
+        """
+        UPDATE runs
+        SET finished_at = ?, status = ?, evaluated = ?, sent = ?, dry_run = ?, skipped = ?, error = ?
+        WHERE id = ?
+        """,
+        (_utc_now_iso(), status, evaluated, sent, dry_run, skipped, error, run_id),
+    )
+    conn.commit()
+
+
+def record_run_item(
+    conn: sqlite3.Connection,
+    run_id: int,
+    *,
+    company: str = "",
+    role: str = "",
+    recipient_email: str = "",
+    fit_score: Optional[int] = None,
+    status: str = "evaluated",
+    subject: str = "",
+    body: str = "",
+    error: Optional[str] = None,
+) -> int:
+    cur = conn.execute(
+        """
+        INSERT INTO run_items
+            (run_id, company, role, recipient_email, fit_score, status, subject, body, error, created_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        """,
+        (
+            run_id,
+            company,
+            role,
+            recipient_email,
+            fit_score,
+            status,
+            subject,
+            body,
+            error,
+            _utc_now_iso(),
+        ),
+    )
+    conn.commit()
+    return int(cur.lastrowid)
+
+
+def list_runs(conn: sqlite3.Connection, limit: int = 100) -> list[dict[str, Any]]:
+    rows = conn.execute(
+        "SELECT * FROM runs ORDER BY id DESC LIMIT ?",
+        (limit,),
+    ).fetchall()
+    return [dict(row) for row in rows]
+
+
+def get_run(conn: sqlite3.Connection, run_id: int) -> Optional[dict[str, Any]]:
+    row = conn.execute("SELECT * FROM runs WHERE id = ?", (run_id,)).fetchone()
+    return dict(row) if row is not None else None
+
+
+def get_run_items(conn: sqlite3.Connection, run_id: int) -> list[dict[str, Any]]:
+    rows = conn.execute(
+        "SELECT * FROM run_items WHERE run_id = ? ORDER BY id",
+        (run_id,),
+    ).fetchall()
+    return [dict(row) for row in rows]
+
+
+def run_counts(conn: sqlite3.Connection) -> dict[str, int]:
+    row = conn.execute(
+        """
+        SELECT
+            (SELECT COUNT(*) FROM runs) AS runs,
+            (SELECT COUNT(*) FROM run_items) AS items
+        """
+    ).fetchone()
+    return {"runs": int(row["runs"]), "items": int(row["items"])}
