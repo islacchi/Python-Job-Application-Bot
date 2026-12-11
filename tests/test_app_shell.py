@@ -137,6 +137,75 @@ def test_csv_from_mime():
     assert JobsTab._csv_from_mime(empty) is None
 
 
+def test_run_tab_log_is_capped(qapp, context, monkeypatch):
+    from app.widgets import run_tab as run_tab_module
+
+    monkeypatch.setattr(run_tab_module, "MAX_LOG_BLOCKS", 5)
+    window = MainWindow(context)
+    tab = window.run_tab
+    for index in range(20):
+        tab._append_log(f"line {index}")
+    assert tab.log_view.document().blockCount() <= 6
+    assert "line 19" in tab.log_view.toPlainText()
+    window.close()
+
+
+def test_run_tab_outcome_table_and_history(qapp, context):
+    from src.batch import JobOutcome
+
+    run_id = database.start_run(
+        context.history,
+        mode="dry_run",
+        min_score=70,
+        model="m",
+        resume_path="r",
+        csv_path="c",
+    )
+    window = MainWindow(context)
+    tab = window.run_tab
+    tab._run_id = run_id
+    outcome = JobOutcome(
+        job={
+            "company": "Acme",
+            "role": "Dev",
+            "hr_email": "hr@acme.test",
+            "job_description": "",
+        },
+        status="dry_run",
+        result={"fit_score": 88, "subject": "S", "body": "B"},
+    )
+    tab._on_outcome(outcome)
+    assert tab.outcome_table.rowCount() == 1
+    assert tab.dry_stat.value_label.text() == "1"
+    items = database.get_run_items(context.history, run_id)
+    assert items and items[0]["company"] == "Acme"
+    window.close()
+
+
+def test_run_tab_result_updates_summary(qapp, context):
+    from src.batch import RunSummary
+
+    run_id = database.start_run(
+        context.history,
+        mode="dry_run",
+        min_score=70,
+        model="m",
+        resume_path="r",
+        csv_path="c",
+    )
+    window = MainWindow(context)
+    tab = window.run_tab
+    tab._run_id = run_id
+    tab._elapsed.start()
+    tab._on_result(RunSummary(evaluated=3, sent=1, dry_run=1, skipped=1))
+    assert tab.evaluated_stat.value_label.text() == "3"
+    assert tab.sent_stat.value_label.text() == "1"
+    run = database.get_run(context.history, run_id)
+    assert run["status"] == "completed"
+    assert run["evaluated"] == 3
+    window.close()
+
+
 def test_draft_dialog_approve_uses_edits(qapp):
     job = {"company": "Acme", "role": "Dev", "hr_email": "hr@acme.test", "job_description": ""}
     result = {

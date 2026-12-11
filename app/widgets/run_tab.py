@@ -6,19 +6,26 @@ import html
 import os
 from pathlib import Path
 
-from PySide6.QtCore import QThreadPool
-from PySide6.QtGui import QTextCursor
+from PySide6.QtCore import QElapsedTimer, Qt, QThreadPool, QTimer
+from PySide6.QtGui import QColor, QTextCursor
 from PySide6.QtWidgets import (
+    QAbstractItemView,
+    QApplication,
     QCheckBox,
     QFileDialog,
+    QFrame,
     QGroupBox,
     QHBoxLayout,
+    QHeaderView,
     QLabel,
     QLineEdit,
     QMessageBox,
     QProgressBar,
     QPushButton,
     QSpinBox,
+    QSplitter,
+    QTableWidget,
+    QTableWidgetItem,
     QTextEdit,
     QVBoxLayout,
     QWidget,
@@ -30,11 +37,41 @@ from app.widgets.draft_dialog import DraftDialog
 from app.workers import BatchWorker
 from src.batch import JobOutcome, RunOptions, RunSummary
 
+MAX_LOG_BLOCKS = 2000
+
 LEVEL_COLORS = {
     "error": theme.DANGER,
     "warning": theme.WARNING,
     "success": theme.SUCCESS,
 }
+
+STATUS_COLORS = {
+    "sent": theme.SUCCESS,
+    "dry_run": theme.ACCENT,
+    "skipped": theme.TEXT_MUTED,
+    "error": theme.DANGER,
+    "quit": theme.WARNING,
+}
+
+
+class StatCard(QFrame):
+    """Small counter card used for the live run summary."""
+
+    def __init__(self, title: str, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.setProperty("stat", True)
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(12, 7, 12, 7)
+        layout.setSpacing(0)
+        self.value_label = QLabel("0")
+        self.value_label.setProperty("statValue", True)
+        caption = QLabel(title)
+        caption.setProperty("muted", True)
+        layout.addWidget(self.value_label)
+        layout.addWidget(caption)
+
+    def set_value(self, value: int) -> None:
+        self.value_label.setText(str(value))
 
 
 class RunTab(QWidget):
@@ -44,6 +81,10 @@ class RunTab(QWidget):
         self._worker: BatchWorker | None = None
         self._run_id: int | None = None
         self._send_mode = False
+        self._counts = {"evaluated": 0, "sent": 0, "dry_run": 0, "skipped": 0}
+        self._elapsed = QElapsedTimer()
+        self._timer = QTimer(self)
+        self._timer.setInterval(1000)
         self._build_ui()
         self._connect()
         self._refresh_from_settings()
@@ -103,16 +144,56 @@ class RunTab(QWidget):
         actions.addWidget(self.start_btn)
         actions.addWidget(self.stop_btn)
         actions.addStretch(1)
+        self.elapsed_label = QLabel("00:00")
+        self.elapsed_label.setProperty("muted", True)
+        actions.addWidget(self.elapsed_label)
         self.status_label = QLabel("Ready.")
         self.status_label.setProperty("muted", True)
         actions.addWidget(self.status_label)
         config_layout.addLayout(actions)
 
+        stats = QHBoxLayout()
+        self.evaluated_stat = StatCard("Evaluated")
+        self.sent_stat = StatCard("Sent")
+        self.dry_stat = StatCard("Dry-run")
+        self.skipped_stat = StatCard("Skipped")
+        for card in (self.evaluated_stat, self.sent_stat, self.dry_stat, self.skipped_stat):
+            stats.addWidget(card)
+        config_layout.addLayout(stats)
+
+        progress_row = QHBoxLayout()
         self.progress = QProgressBar()
         self.progress.setRange(0, 1)
         self.progress.setValue(0)
-        config_layout.addWidget(self.progress)
+        self.progress_label = QLabel("")
+        self.progress_label.setProperty("muted", True)
+        progress_row.addWidget(self.progress, 1)
+        progress_row.addWidget(self.progress_label)
+        config_layout.addLayout(progress_row)
+
+        self.current_label = QLabel("")
+        self.current_label.setProperty("muted", True)
+        config_layout.addWidget(self.current_label)
         layout.addWidget(config)
+
+        splitter = QSplitter()
+        splitter.setOrientation(Qt.Orientation.Vertical)
+
+        outcomes_group = QGroupBox("Job results")
+        outcomes_layout = QVBoxLayout(outcomes_group)
+        self.outcome_table = QTableWidget(0, 4)
+        self.outcome_table.setHorizontalHeaderLabels(["Company", "Role", "Score", "Status"])
+        self.outcome_table.verticalHeader().setVisible(False)
+        self.outcome_table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
+        self.outcome_table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
+        self.outcome_table.setAlternatingRowColors(True)
+        header = self.outcome_table.horizontalHeader()
+        header.setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
+        header.setSectionResizeMode(1, QHeaderView.ResizeMode.Stretch)
+        header.setSectionResizeMode(2, QHeaderView.ResizeMode.ResizeToContents)
+        header.setSectionResizeMode(3, QHeaderView.ResizeMode.ResizeToContents)
+        outcomes_layout.addWidget(self.outcome_table)
+        splitter.addWidget(outcomes_group)
 
         log_group = QGroupBox("Log")
         log_layout = QVBoxLayout(log_group)
@@ -122,10 +203,16 @@ class RunTab(QWidget):
         log_layout.addWidget(self.log_view)
         log_actions = QHBoxLayout()
         log_actions.addStretch(1)
+        self.copy_log_btn = QPushButton("Copy log")
+        self.save_log_btn = QPushButton("Save log…")
         self.clear_btn = QPushButton("Clear log")
+        log_actions.addWidget(self.copy_log_btn)
+        log_actions.addWidget(self.save_log_btn)
         log_actions.addWidget(self.clear_btn)
         log_layout.addLayout(log_actions)
-        layout.addWidget(log_group, 1)
+        splitter.addWidget(log_group)
+        splitter.setSizes([180, 420])
+        layout.addWidget(splitter, 1)
 
         hint = QLabel(
             "Credentials are read from .env: GEMINI_API_KEY, and GMAIL_ADDRESS / "
@@ -154,6 +241,9 @@ class RunTab(QWidget):
         self.start_btn.clicked.connect(self._start)
         self.stop_btn.clicked.connect(self._stop)
         self.clear_btn.clicked.connect(self.log_view.clear)
+        self.copy_log_btn.clicked.connect(self._copy_log)
+        self.save_log_btn.clicked.connect(self._save_log)
+        self._timer.timeout.connect(self._tick)
         self.context.settingChanged.connect(self._on_setting_changed)
 
     # -- state ------------------------------------------------------------
@@ -189,12 +279,52 @@ class RunTab(QWidget):
     def _append_log(self, message: str, level: str = "info") -> None:
         color = LEVEL_COLORS.get(level, theme.TEXT)
         safe = html.escape(message).replace("\n", "<br>")
+        scrollbar = self.log_view.verticalScrollBar()
+        at_bottom = scrollbar.value() >= scrollbar.maximum() - 4
+
         cursor = self.log_view.textCursor()
         cursor.movePosition(QTextCursor.MoveOperation.End)
+        cursor.insertHtml(f'<span style="color:{color}">{safe}</span>')
+        cursor.insertBlock()
         self.log_view.setTextCursor(cursor)
-        self.log_view.insertHtml(f'<span style="color:{color}">{safe}</span><br>')
-        self.log_view.ensureCursorVisible()
 
+        document = self.log_view.document()
+        excess = document.blockCount() - MAX_LOG_BLOCKS
+        if excess > 0:
+            trim = QTextCursor(document)
+            trim.movePosition(QTextCursor.MoveOperation.Start)
+            trim.movePosition(
+                QTextCursor.MoveOperation.Down, QTextCursor.MoveMode.KeepAnchor, excess
+            )
+            trim.removeSelectedText()
+
+        if at_bottom:
+            self.log_view.ensureCursorVisible()
+
+    def _copy_log(self) -> None:
+        QApplication.clipboard().setText(self.log_view.toPlainText())
+
+    def _save_log(self) -> None:
+        path, _ = QFileDialog.getSaveFileName(
+            self, "Save log", "run-log.txt", "Text files (*.txt);;All files (*)"
+        )
+        if not path:
+            return
+        try:
+            Path(path).write_text(self.log_view.toPlainText(), encoding="utf-8")
+        except OSError as exc:
+            QMessageBox.critical(self, "Save log", f"Could not write {path}:\n{exc}")
+
+    # -- timer ------------------------------------------------------------
+    def _tick(self) -> None:
+        seconds = max(0, self._elapsed.elapsed() // 1000)
+        hours, remainder = divmod(seconds, 3600)
+        minutes, secs = divmod(remainder, 60)
+        self.elapsed_label.setText(
+            f"{hours}:{minutes:02d}:{secs:02d}" if hours else f"{minutes:02d}:{secs:02d}"
+        )
+
+    # -- running state ----------------------------------------------------
     def _set_running(self, running: bool) -> None:
         self.start_btn.setEnabled(not running)
         self.stop_btn.setEnabled(running)
@@ -210,6 +340,17 @@ class RunTab(QWidget):
             self.force_ocr_check,
         ):
             widget.setEnabled(not running)
+
+    def _reset_counters(self) -> None:
+        self._counts = {"evaluated": 0, "sent": 0, "dry_run": 0, "skipped": 0}
+        for card in (self.evaluated_stat, self.sent_stat, self.dry_stat, self.skipped_stat):
+            card.set_value(0)
+
+    def _apply_counts(self, evaluated: int, sent: int, dry_run: int, skipped: int) -> None:
+        self.evaluated_stat.set_value(evaluated)
+        self.sent_stat.set_value(sent)
+        self.dry_stat.set_value(dry_run)
+        self.skipped_stat.set_value(skipped)
 
     # -- actions ----------------------------------------------------------
     def _start(self) -> None:
@@ -271,6 +412,7 @@ class RunTab(QWidget):
         worker = BatchWorker(options)
         worker.signals.log.connect(self._append_log)
         worker.signals.progress.connect(self._on_progress)
+        worker.signals.evaluated.connect(self._on_evaluated)
         worker.signals.draft.connect(self._on_draft)
         worker.signals.outcome.connect(self._on_outcome)
         worker.signals.result.connect(self._on_result)
@@ -278,13 +420,19 @@ class RunTab(QWidget):
         worker.signals.finished.connect(self._on_finished)
         self._worker = worker
 
+        self._reset_counters()
+        self.outcome_table.setRowCount(0)
+        self.current_label.clear()
         self.progress.setRange(0, 0)  # busy until the first progress event
+        self.progress_label.setText("")
         self.status_label.setText("Running…")
         self._append_log(
             f"Starting {'send' if send else 'dry-run'} batch "
             f"(min score {score}, review={options.interactive}).",
             "info",
         )
+        self._elapsed.start()
+        self._timer.start()
         self._set_running(True)
         QThreadPool.globalInstance().start(worker)
 
@@ -298,6 +446,15 @@ class RunTab(QWidget):
     def _on_progress(self, index: int, total: int) -> None:
         self.progress.setRange(0, max(1, total))
         self.progress.setValue(index)
+        self.progress_label.setText(f"{index}/{total}")
+
+    def _on_evaluated(self, job: dict[str, str], result: dict) -> None:
+        self._counts["evaluated"] += 1
+        self.evaluated_stat.set_value(self._counts["evaluated"])
+        self.current_label.setText(
+            f"Evaluating: {job.get('company', '')} / {job.get('role', '')} "
+            f"(score {result.get('fit_score', '?')})"
+        )
 
     def _on_draft(self, job: dict[str, str], result: dict) -> None:
         if self._worker is None:
@@ -308,6 +465,13 @@ class RunTab(QWidget):
         self._worker.resolve_draft(dialog.decision, edited)
 
     def _on_outcome(self, outcome: JobOutcome) -> None:
+        if outcome.status in self._counts:
+            self._counts[outcome.status] += 1
+        elif outcome.status == "error":
+            self._counts["skipped"] += 1
+        self._apply_counts(**self._counts)
+        self._add_outcome_row(outcome)
+
         if self._run_id is None:
             return
         job = outcome.job
@@ -325,7 +489,27 @@ class RunTab(QWidget):
             error=outcome.error,
         )
 
+    def _add_outcome_row(self, outcome: JobOutcome) -> None:
+        job = outcome.job
+        row = self.outcome_table.rowCount()
+        self.outcome_table.insertRow(row)
+        values = [
+            job.get("company", ""),
+            job.get("role", ""),
+            "" if outcome.score is None else outcome.score,
+            outcome.status,
+        ]
+        for column, value in enumerate(values):
+            item = QTableWidgetItem(str(value))
+            if column == 3:
+                item.setForeground(QColor(STATUS_COLORS.get(outcome.status, theme.TEXT)))
+            if outcome.error:
+                item.setToolTip(outcome.error)
+            self.outcome_table.setItem(row, column, item)
+        self.outcome_table.scrollToBottom()
+
     def _on_result(self, summary: RunSummary) -> None:
+        self._finish_timing()
         if self._run_id is not None:
             database.finish_run(
                 self.context.history,
@@ -337,15 +521,22 @@ class RunTab(QWidget):
                 skipped=summary.skipped,
             )
             self._run_id = None
+        self._apply_counts(
+            summary.evaluated, summary.sent, summary.dry_run, summary.skipped
+        )
         self.status_label.setText(
             f"Finished: {summary.evaluated} evaluated, {summary.sent} sent, "
             f"{summary.dry_run} dry-run, {summary.skipped} skipped"
             + (" (stopped)" if summary.cancelled else "")
         )
+        self.current_label.clear()
         self._append_log(self.status_label.text(), "success")
         self.context.runFinished.emit()
+        if not self.window().isActiveWindow():
+            QApplication.alert(self.window(), 0)
 
     def _on_error(self, message: str) -> None:
+        self._finish_timing()
         if self._run_id is not None:
             database.finish_run(
                 self.context.history, self._run_id, status="failed", error=message
@@ -353,7 +544,12 @@ class RunTab(QWidget):
             self._run_id = None
         self._append_log(f"Run failed: {message}", "error")
         self.status_label.setText("Run failed.")
+        self.current_label.clear()
         QMessageBox.critical(self, "Run failed", message)
+
+    def _finish_timing(self) -> None:
+        self._timer.stop()
+        self._tick()
 
     def _on_finished(self) -> None:
         self._worker = None

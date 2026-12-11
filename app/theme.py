@@ -246,6 +246,17 @@ QMenu::item:selected {{
     background: {ACCENT};
     color: #ffffff;
 }}
+QLabel[statValue="true"] {{
+    font-size: 20px;
+    font-weight: 700;
+    color: {TEXT};
+    background: transparent;
+}}
+QFrame[stat="true"] {{
+    background-color: {SURFACE_ALT};
+    border: 1px solid {BORDER};
+    border-radius: 8px;
+}}
 QToolTip {{
     background: {SURFACE_ALT};
     color: {TEXT};
