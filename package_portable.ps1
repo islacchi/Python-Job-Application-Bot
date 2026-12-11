@@ -3,10 +3,11 @@
     Build a portable ZIP of the Job Apply Bot desktop app.
 
 .DESCRIPTION
-    Builds the app with build.ps1, adds a portable.flag file plus a data
-    folder template, and zips everything into
+    Builds the app with build.ps1, stages a portable copy with a
+    portable.flag file and data folder template, and zips it into
     dist\JobApplyBot-portable.zip. Runtime data then lives next to the
-    executable instead of %APPDATA%.
+    executable instead of %APPDATA%. dist\JobApplyBot itself is left untouched
+    so the Inno Setup installer can be built from it afterwards.
 
 .PARAMETER SkipTests
     Do not run pytest before building.
@@ -25,7 +26,12 @@ Set-Location -Path $PSScriptRoot
 
 & "$PSScriptRoot\build.ps1" -SkipTests:$SkipTests -Clean:$Clean
 
-$portableDir = Join-Path $PSScriptRoot "dist\JobApplyBot"
+$stagingRoot = Join-Path $PSScriptRoot "build\portable"
+$portableDir = Join-Path $stagingRoot "JobApplyBot"
+if (Test-Path $stagingRoot) { Remove-Item -Recurse -Force $stagingRoot }
+New-Item -ItemType Directory -Force -Path $stagingRoot | Out-Null
+Copy-Item -Recurse -Path (Join-Path $PSScriptRoot "dist\JobApplyBot") -Destination $portableDir
+
 $dataDir = Join-Path $portableDir "data"
 New-Item -ItemType Directory -Force -Path $dataDir | Out-Null
 
