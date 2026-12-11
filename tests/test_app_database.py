@@ -99,6 +99,21 @@ def test_finish_run_rejects_unknown_status(conn):
         database.finish_run(conn, run_id, status="bogus")
 
 
+def test_list_runs_status_filter(conn):
+    completed = database.start_run(
+        conn, mode="dry_run", min_score=70, model="m", resume_path="r", csv_path="c"
+    )
+    database.finish_run(conn, completed, status="completed")
+    failed = database.start_run(
+        conn, mode="send", min_score=60, model="m", resume_path="r", csv_path="c"
+    )
+    database.finish_run(conn, failed, status="failed", error="boom")
+
+    assert [run["id"] for run in database.list_runs(conn, status="completed")] == [completed]
+    assert [run["id"] for run in database.list_runs(conn, status="failed")] == [failed]
+    assert len(database.list_runs(conn)) == 2
+
+
 def test_app_settings_defaults_and_roundtrip(conn, monkeypatch, tmp_path):
     monkeypatch.setenv("JOB_APPLY_BOT_PORTABLE", "0")
     monkeypatch.setenv("APPDATA", str(tmp_path))

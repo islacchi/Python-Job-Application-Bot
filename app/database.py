@@ -225,11 +225,17 @@ def record_run_item(
     return int(cur.lastrowid)
 
 
-def list_runs(conn: sqlite3.Connection, limit: int = 100) -> list[dict[str, Any]]:
-    rows = conn.execute(
-        "SELECT * FROM runs ORDER BY id DESC LIMIT ?",
-        (limit,),
-    ).fetchall()
+def list_runs(
+    conn: sqlite3.Connection, limit: int = 100, status: Optional[str] = None
+) -> list[dict[str, Any]]:
+    query = "SELECT * FROM runs"
+    params: list[Any] = []
+    if status:
+        query += " WHERE status = ?"
+        params.append(status)
+    query += " ORDER BY id DESC LIMIT ?"
+    params.append(limit)
+    rows = conn.execute(query, params).fetchall()
     return [dict(row) for row in rows]
 
 

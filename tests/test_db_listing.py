@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from src.db import init_db, list_applications, log_application
+from src.db import application_status_counts, init_db, list_applications, log_application
 
 
 def seed(conn) -> None:
@@ -68,4 +68,11 @@ def test_list_applications_limit(tmp_path):
     conn = init_db(tmp_path / "applications.db")
     seed(conn)
     assert len(list_applications(conn, limit=2)) == 2
+    conn.close()
+
+
+def test_application_status_counts(tmp_path):
+    conn = init_db(tmp_path / "applications.db")
+    seed(conn)
+    assert application_status_counts(conn) == {"sent": 1, "dry_run": 1, "skipped": 1}
     conn.close()

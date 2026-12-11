@@ -2,18 +2,23 @@
 
 from __future__ import annotations
 
+import csv
 from datetime import datetime
+from pathlib import Path
 from typing import Any, Optional
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import Qt, QTimer
 from PySide6.QtGui import QColor
 from PySide6.QtWidgets import (
     QAbstractItemView,
+    QApplication,
     QComboBox,
+    QFileDialog,
     QHBoxLayout,
     QHeaderView,
     QLabel,
     QLineEdit,
+    QMessageBox,
     QPlainTextEdit,
     QPushButton,
     QSplitter,
@@ -26,7 +31,7 @@ from PySide6.QtWidgets import (
 
 from app import database, theme
 from app.context import AppContext
-from src.db import list_applications
+from src.db import application_status_counts, list_applications
 
 STATUS_COLORS = {
     "sent": theme.SUCCESS,
@@ -39,6 +44,31 @@ STATUS_COLORS = {
     "failed": theme.DANGER,
     "running": theme.ACCENT,
 }
+
+APPLICATION_EXPORT_FIELDS = [
+    "id",
+    "applied_at",
+    "company",
+    "role",
+    "recipient_email",
+    "fit_score",
+    "status",
+    "subject",
+    "body",
+]
+
+RUN_ITEM_EXPORT_FIELDS = [
+    "id",
+    "created_at",
+    "company",
+    "role",
+    "recipient_email",
+    "fit_score",
+    "status",
+    "subject",
+    "body",
+    "error",
+]
 
 
 def format_timestamp(value: Optional[str]) -> str:
@@ -81,6 +111,9 @@ class HistoryTab(QWidget):
         self._application_rows: list[dict[str, Any]] = []
         self._run_rows: list[dict[str, Any]] = []
         self._run_item_rows: list[dict[str, Any]] = []
+        self._search_timer = QTimer(self)
+        self._search_timer.setSingleShot(True)
+        self._search_timer.setInterval(250)
         self._build_ui()
         self._connect()
         self.refresh()
@@ -112,11 +145,18 @@ class HistoryTab(QWidget):
             self.status_filter.addItem(status, status)
         self.search_edit = QLineEdit()
         self.search_edit.setPlaceholderText("Search company, role, recipient or subject…")
+        self.search_edit.setClearButtonEnabled(True)
+        self.export_apps_btn = QPushButton("Export…")
         self.refresh_apps_btn = QPushButton("Refresh")
         toolbar.addWidget(self.status_filter)
         toolbar.addWidget(self.search_edit, 1)
+        toolbar.addWidget(self.export_apps_btn)
         toolbar.addWidget(self.refresh_apps_btn)
         layout.addLayout(toolbar)
+
+        self.apps_stats_label = QLabel("")
+        self.apps_stats_label.setProperty("muted", True)
+        layout.addWidget(self.apps_stats_label)
 
         splitter = QSplitter()
         self.apps_table = make_table(["Date", "Company", "Role", "Recipient", "Score", "Status"])
@@ -125,14 +165,27 @@ class HistoryTab(QWidget):
         details = QWidget()
         details_layout = QVBoxLayout(details)
         details_layout.setContentsMargins(0, 0, 0, 0)
-        details_layout.addWidget(QLabel("Subject"))
+
+        subject_row = QHBoxLayout()
+        subject_row.addWidget(QLabel("Subject"))
+        subject_row.addStretch(1)
+        self.copy_subject_btn = QPushButton("Copy")
+        subject_row.addWidget(self.copy_subject_btn)
+        details_layout.addLayout(subject_row)
         self.app_subject = QLineEdit()
         self.app_subject.setReadOnly(True)
         details_layout.addWidget(self.app_subject)
-        details_layout.addWidget(QLabel("Body"))
+
+        body_row = QHBoxLayout()
+        body_row.addWidget(QLabel("Body"))
+        body_row.addStretch(1)
+        self.copy_body_btn = QPushButton("Copy")
+        body_row.addWidget(self.copy_body_btn)
+        details_layout.addLayout(body_row)
         self.app_body = QPlainTextEdit()
         self.app_body.setReadOnly(True)
         details_layout.addWidget(self.app_body)
+
         splitter.addWidget(details)
         splitter.setSizes([600, 350])
         layout.addWidget(splitter, 1)
@@ -144,8 +197,15 @@ class HistoryTab(QWidget):
         layout.setContentsMargins(8, 8, 8, 8)
 
         toolbar = QHBoxLayout()
+        self.run_status_filter = QComboBox()
+        self.run_status_filter.addItem("All statuses", "")
+        for status in ("completed", "cancelled", "failed", "running"):
+            self.run_status_filter.addItem(status, status)
+        self.export_run_items_btn = QPushButton("Export run items…")
         self.refresh_runs_btn = QPushButton("Refresh")
+        toolbar.addWidget(self.run_status_filter)
         toolbar.addStretch(1)
+        toolbar.addWidget(self.export_run_items_btn)
         toolbar.addWidget(self.refresh_runs_btn)
         layout.addLayout(toolbar)
 
@@ -160,11 +220,19 @@ class HistoryTab(QWidget):
         items_layout.setContentsMargins(0, 0, 0, 0)
         self.run_items_table = make_table(["Company", "Role", "Recipient", "Score", "Status"])
         items_layout.addWidget(self.run_items_table, 1)
-        items_layout.addWidget(QLabel("Selected item"))
+
+        item_header = QHBoxLayout()
+        item_header.addWidget(QLabel("Selected item"))
+        item_header.addStretch(1)
+        self.copy_item_btn = QPushButton("Copy")
+        item_header.addWidget(self.copy_item_btn)
+        items_layout.addLayout(item_header)
+
         self.run_item_details = QPlainTextEdit()
         self.run_item_details.setReadOnly(True)
         self.run_item_details.setPlaceholderText("Select a run item to inspect its draft or error.")
         items_layout.addWidget(self.run_item_details)
+
         splitter.addWidget(items_widget)
         splitter.setOrientation(Qt.Orientation.Vertical)
         splitter.setSizes([350, 400])
@@ -175,7 +243,20 @@ class HistoryTab(QWidget):
         self.refresh_apps_btn.clicked.connect(self._refresh_applications)
         self.refresh_runs_btn.clicked.connect(self._refresh_runs)
         self.status_filter.currentIndexChanged.connect(self._refresh_applications)
-        self.search_edit.textChanged.connect(self._refresh_applications)
+        self.run_status_filter.currentIndexChanged.connect(self._refresh_runs)
+        self.search_edit.textChanged.connect(lambda _: self._search_timer.start())
+        self._search_timer.timeout.connect(self._refresh_applications)
+        self.export_apps_btn.clicked.connect(self._export_applications)
+        self.export_run_items_btn.clicked.connect(self._export_run_items)
+        self.copy_subject_btn.clicked.connect(
+            lambda: QApplication.clipboard().setText(self.app_subject.text())
+        )
+        self.copy_body_btn.clicked.connect(
+            lambda: QApplication.clipboard().setText(self.app_body.toPlainText())
+        )
+        self.copy_item_btn.clicked.connect(
+            lambda: QApplication.clipboard().setText(self.run_item_details.toPlainText())
+        )
         self.apps_table.itemSelectionChanged.connect(self._show_application_details)
         self.runs_table.itemSelectionChanged.connect(self._load_run_items)
         self.run_items_table.itemSelectionChanged.connect(self._show_run_item_details)
@@ -192,72 +273,118 @@ class HistoryTab(QWidget):
         self._refresh_runs()
 
     def _refresh_applications(self) -> None:
+        previous_id = self._selected_application_id()
         status = self.status_filter.currentData() or None
         search = self.search_edit.text().strip() or None
         try:
-            rows = list_applications(self.context.applications(), status=status, search=search)
+            conn = self.context.applications()
+            rows = list_applications(conn, status=status, search=search)
+            counts = application_status_counts(conn)
         except Exception as exc:  # noqa: BLE001 - show DB problems inline
             self._application_rows = []
             self.apps_table.setRowCount(0)
             self.status_label.setText(f"Could not read applications: {exc}")
             return
+
         self._application_rows = rows
-        self.apps_table.setRowCount(len(rows))
-        for index, row in enumerate(rows):
-            set_row(
-                self.apps_table,
-                index,
-                [
-                    format_timestamp(row.get("applied_at")),
-                    row.get("company"),
-                    row.get("role"),
-                    row.get("recipient_email"),
-                    row.get("fit_score"),
-                    row.get("status"),
-                ],
-                status=str(row.get("status", "")),
-            )
+        self.apps_table.setUpdatesEnabled(False)
+        try:
+            self.apps_table.setRowCount(len(rows))
+            for index, row in enumerate(rows):
+                set_row(
+                    self.apps_table,
+                    index,
+                    [
+                        format_timestamp(row.get("applied_at")),
+                        row.get("company"),
+                        row.get("role"),
+                        row.get("recipient_email"),
+                        row.get("fit_score"),
+                        row.get("status"),
+                    ],
+                    status=str(row.get("status", "")),
+                )
+        finally:
+            self.apps_table.setUpdatesEnabled(True)
+
         self.app_subject.clear()
         self.app_body.clear()
+        total = sum(counts.values())
+        self.apps_stats_label.setText(
+            f"All time: {total} · sent {counts.get('sent', 0)} · "
+            f"dry-run {counts.get('dry_run', 0)} · skipped {counts.get('skipped', 0)}"
+        )
         self.status_label.setText(f"{len(rows)} application(s) shown.")
+        if previous_id is not None:
+            for index, row in enumerate(rows):
+                if row.get("id") == previous_id:
+                    self.apps_table.selectRow(index)
+                    break
 
     def _refresh_runs(self) -> None:
+        previous_id = self._selected_run_id()
+        status = self.run_status_filter.currentData() or None
         try:
-            rows = database.list_runs(self.context.history)
+            rows = database.list_runs(self.context.history, status=status)
         except Exception as exc:  # noqa: BLE001
             self._run_rows = []
             self.runs_table.setRowCount(0)
             self.status_label.setText(f"Could not read runs: {exc}")
             return
+
         self._run_rows = rows
-        self.runs_table.setRowCount(len(rows))
-        for index, row in enumerate(rows):
-            set_row(
-                self.runs_table,
-                index,
-                [
-                    format_timestamp(row.get("started_at")),
-                    row.get("mode"),
-                    row.get("min_score"),
-                    row.get("model"),
-                    row.get("evaluated"),
-                    row.get("sent"),
-                    row.get("dry_run"),
-                    row.get("skipped"),
-                    row.get("status"),
-                ],
-                status=str(row.get("status", "")),
-            )
+        self.runs_table.setUpdatesEnabled(False)
+        try:
+            self.runs_table.setRowCount(len(rows))
+            for index, row in enumerate(rows):
+                set_row(
+                    self.runs_table,
+                    index,
+                    [
+                        format_timestamp(row.get("started_at")),
+                        row.get("mode"),
+                        row.get("min_score"),
+                        row.get("model"),
+                        row.get("evaluated"),
+                        row.get("sent"),
+                        row.get("dry_run"),
+                        row.get("skipped"),
+                        row.get("status"),
+                    ],
+                    status=str(row.get("status", "")),
+                )
+        finally:
+            self.runs_table.setUpdatesEnabled(True)
         self.run_items_table.setRowCount(0)
         self.run_item_details.clear()
 
-    # -- details ----------------------------------------------------------
-    def _selected_row(self, table: QTableWidget) -> int:
+        if previous_id is not None:
+            for index, row in enumerate(rows):
+                if row.get("id") == previous_id:
+                    self.runs_table.selectRow(index)
+                    break
+
+    # -- selection helpers ------------------------------------------------
+    @staticmethod
+    def _selected_table_row(table: QTableWidget) -> int:
         rows = {index.row() for index in table.selectedIndexes()}
         return next(iter(rows)) if len(rows) == 1 else -1
 
+    def _selected_application_id(self) -> Optional[int]:
+        index = self._selected_table_row(self.apps_table)
+        if 0 <= index < len(self._application_rows):
+            return self._application_rows[index].get("id")
+        return None
+
+    def _selected_run_id(self) -> Optional[int]:
+        index = self._selected_table_row(self.runs_table)
+        if 0 <= index < len(self._run_rows):
+            return self._run_rows[index].get("id")
+        return None
+
+    # -- details ----------------------------------------------------------
     def _show_application_details(self) -> None:
-        index = self._selected_row(self.apps_table)
+        index = self._selected_table_row(self.apps_table)
         if index < 0 or index >= len(self._application_rows):
             return
         row = self._application_rows[index]
@@ -265,30 +392,33 @@ class HistoryTab(QWidget):
         self.app_body.setPlainText(str(row.get("body") or ""))
 
     def _load_run_items(self) -> None:
-        index = self._selected_row(self.runs_table)
-        if index < 0 or index >= len(self._run_rows):
+        run_id = self._selected_run_id()
+        if run_id is None:
             return
-        run_id = int(self._run_rows[index]["id"])
-        items = database.get_run_items(self.context.history, run_id)
+        items = database.get_run_items(self.context.history, int(run_id))
         self._run_item_rows = items
-        self.run_items_table.setRowCount(len(items))
-        for row_index, item in enumerate(items):
-            set_row(
-                self.run_items_table,
-                row_index,
-                [
-                    item.get("company"),
-                    item.get("role"),
-                    item.get("recipient_email"),
-                    item.get("fit_score"),
-                    item.get("status"),
-                ],
-                status=str(item.get("status", "")),
-            )
+        self.run_items_table.setUpdatesEnabled(False)
+        try:
+            self.run_items_table.setRowCount(len(items))
+            for row_index, item in enumerate(items):
+                set_row(
+                    self.run_items_table,
+                    row_index,
+                    [
+                        item.get("company"),
+                        item.get("role"),
+                        item.get("recipient_email"),
+                        item.get("fit_score"),
+                        item.get("status"),
+                    ],
+                    status=str(item.get("status", "")),
+                )
+        finally:
+            self.run_items_table.setUpdatesEnabled(True)
         self.run_item_details.clear()
 
     def _show_run_item_details(self) -> None:
-        index = self._selected_row(self.run_items_table)
+        index = self._selected_table_row(self.run_items_table)
         if index < 0 or index >= len(self._run_item_rows):
             return
         item = self._run_item_rows[index]
@@ -306,3 +436,56 @@ class HistoryTab(QWidget):
         if item.get("body"):
             parts += ["", str(item["body"])]
         self.run_item_details.setPlainText("\n".join(parts))
+
+    # -- export -----------------------------------------------------------
+    def _export_applications(self) -> None:
+        if not self._application_rows:
+            QMessageBox.information(self, "Export", "There are no applications to export.")
+            return
+        path, _ = QFileDialog.getSaveFileName(
+            self, "Export applications", "applications.csv", "CSV files (*.csv)"
+        )
+        if not path:
+            return
+        try:
+            count = self.export_applications_to_csv(path)
+        except OSError as exc:
+            QMessageBox.critical(self, "Export", f"Could not write {path}:\n{exc}")
+            return
+        self.status_label.setText(f"Exported {count} application(s) to {Path(path).name}.")
+
+    def export_applications_to_csv(self, path: str | Path) -> int:
+        with Path(path).open("w", encoding="utf-8", newline="") as handle:
+            writer = csv.DictWriter(
+                handle, fieldnames=APPLICATION_EXPORT_FIELDS, extrasaction="ignore"
+            )
+            writer.writeheader()
+            for row in self._application_rows:
+                writer.writerow(row)
+        return len(self._application_rows)
+
+    def _export_run_items(self) -> None:
+        if not self._run_item_rows:
+            QMessageBox.information(self, "Export", "Select a run with items first.")
+            return
+        path, _ = QFileDialog.getSaveFileName(
+            self, "Export run items", "run-items.csv", "CSV files (*.csv)"
+        )
+        if not path:
+            return
+        try:
+            count = self.export_run_items_to_csv(path)
+        except OSError as exc:
+            QMessageBox.critical(self, "Export", f"Could not write {path}:\n{exc}")
+            return
+        self.status_label.setText(f"Exported {count} run item(s) to {Path(path).name}.")
+
+    def export_run_items_to_csv(self, path: str | Path) -> int:
+        with Path(path).open("w", encoding="utf-8", newline="") as handle:
+            writer = csv.DictWriter(
+                handle, fieldnames=RUN_ITEM_EXPORT_FIELDS, extrasaction="ignore"
+            )
+            writer.writeheader()
+            for row in self._run_item_rows:
+                writer.writerow(row)
+        return len(self._run_item_rows)

@@ -173,3 +173,11 @@ def list_applications(
     params.append(max(1, int(limit)))
     rows = conn.execute(query, params).fetchall()
     return [dict(row) for row in rows]
+
+
+def application_status_counts(conn: sqlite3.Connection) -> dict[str, int]:
+    """Return totals per application status (all records)."""
+    rows = conn.execute(
+        "SELECT status, COUNT(*) AS count FROM applications GROUP BY status"
+    ).fetchall()
+    return {row["status"]: int(row["count"]) for row in rows}
