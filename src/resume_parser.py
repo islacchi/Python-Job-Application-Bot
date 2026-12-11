@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import hashlib
 import os
+import sys
 from pathlib import Path
 from typing import Optional
 
@@ -20,6 +21,26 @@ from src.db import get_cached_resume, upsert_resume_cache
 
 class OCRDependencyError(RuntimeError):
     """Raised when OCR fallback is needed but Tesseract/Poppler are unavailable."""
+
+
+def _vendor_dir() -> Optional[Path]:
+    """Locate the optional ``vendor`` folder containing bundled OCR tools.
+
+    Portable builds may ship ``vendor/tesseract/tesseract.exe`` and
+    ``vendor/poppler/bin`` next to the executable (or inside the PyInstaller
+    bundle).
+    """
+    candidates: list[Path] = []
+    bundle_dir = getattr(sys, "_MEIPASS", None)
+    if bundle_dir:
+        candidates.append(Path(bundle_dir) / "vendor")
+    if getattr(sys, "frozen", False):
+        candidates.append(Path(sys.executable).resolve().parent / "vendor")
+    candidates.append(Path(__file__).resolve().parent.parent / "vendor")
+    for candidate in candidates:
+        if candidate.is_dir():
+            return candidate
+    return None
 
 
 def sha256_file(path: str) -> str:
@@ -88,6 +109,12 @@ def _extract_with_ocr(path: str) -> str:
             "and ensure Tesseract OCR is installed and on PATH."
         ) from e
 
+    vendor = _vendor_dir()
+    if vendor is not None:
+        tesseract_exe = vendor / "tesseract" / "tesseract.exe"
+        if tesseract_exe.exists():
+            pytesseract.pytesseract.tesseract_cmd = str(tesseract_exe)
+
     try:
         from pdf2image import convert_from_path
     except Exception as e:  # pragma: no cover
@@ -107,6 +134,10 @@ def _extract_with_ocr(path: str) -> str:
         ) from e
 
     poppler_path = os.environ.get("POPPLER_PATH") or None
+    if not poppler_path and vendor is not None:
+        vendor_poppler = vendor / "poppler" / "bin"
+        if vendor_poppler.is_dir():
+            poppler_path = str(vendor_poppler)
     try:
         images = convert_from_path(path, dpi=300, poppler_path=poppler_path)
     except Exception as e:
