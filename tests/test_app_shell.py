@@ -40,6 +40,7 @@ def test_main_window_builds(qapp, context):
     assert "Jobs" in tabs
     assert "Run" in tabs
     assert "History" in tabs
+    assert "Settings" in tabs
     assert window.windowTitle().startswith("Job Apply Bot")
     window.close()
 
@@ -153,4 +154,42 @@ def test_history_tab_lists_applications_and_runs(qapp, context):
     assert history.run_items_table.rowCount() == 1
     history.run_items_table.selectRow(0)
     assert "Subject" in history.run_item_details.toPlainText()
+    window.close()
+
+
+def test_settings_tab_saves_settings(qapp, context):
+    window = MainWindow(context)
+    tab = window.settings_tab
+    tab.resume_edit.setText("C:/docs/cv.pdf")
+    tab.score_spin.setValue(55)
+    tab._save_settings()
+    assert context.settings.resume_path == "C:/docs/cv.pdf"
+    assert context.settings.min_score == 55
+    assert database.get_setting(context.history, "app.min_score") == "55"
+    window.close()
+
+
+def test_settings_tab_saves_credentials(qapp, context, tmp_path, monkeypatch):
+    from app import paths
+
+    env_file = tmp_path / ".env"
+    env_file.write_text("# comment\nGEMINI_API_KEY=old\nOTHER=keep\n", encoding="utf-8")
+    monkeypatch.setattr(paths, "env_file_path", lambda: env_file)
+    monkeypatch.setenv("GEMINI_API_KEY", "old")
+    monkeypatch.setenv("GMAIL_ADDRESS", "")
+    monkeypatch.setenv("GMAIL_APP_PASSWORD", "")
+
+    window = MainWindow(context)
+    tab = window.settings_tab
+    tab.api_key_edit.setText("new-key")
+    tab.gmail_edit.setText("me@gmail.com")
+    tab.gmail_password_edit.setText("app-pass")
+    tab._save_credentials()
+
+    text = env_file.read_text(encoding="utf-8")
+    assert "# comment" in text
+    assert "GEMINI_API_KEY=new-key" in text
+    assert "GMAIL_ADDRESS=me@gmail.com" in text
+    assert "GMAIL_APP_PASSWORD=app-pass" in text
+    assert "OTHER=keep" in text
     window.close()

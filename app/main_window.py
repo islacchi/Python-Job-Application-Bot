@@ -12,6 +12,7 @@ from app.widgets.history_tab import HistoryTab
 from app.widgets.jobs_tab import JobsTab
 from app.widgets.resume_tab import ResumeTab
 from app.widgets.run_tab import RunTab
+from app.widgets.settings_tab import SettingsTab
 
 GEOMETRY_KEY = "main.geometry"
 TAB_INDEX_KEY = "ui.tab_index"
@@ -34,10 +35,12 @@ class MainWindow(QMainWindow):
         self.jobs_tab = JobsTab(context)
         self.run_tab = RunTab(context)
         self.history_tab = HistoryTab(context)
+        self.settings_tab = SettingsTab(context)
         self.tabs.addTab(self.resume_tab, "Resume")
         self.tabs.addTab(self.jobs_tab, "Jobs")
         self.tabs.addTab(self.run_tab, "Run")
         self.tabs.addTab(self.history_tab, "History")
+        self.tabs.addTab(self.settings_tab, "Settings")
 
         self._build_menu()
         self._restore_state()

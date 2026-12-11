@@ -1,0 +1,246 @@
+"""Settings tab: paths, defaults, credentials and environment info."""
+
+from __future__ import annotations
+
+import os
+from pathlib import Path
+
+from PySide6.QtCore import QUrl
+from PySide6.QtGui import QDesktopServices
+from PySide6.QtWidgets import (
+    QFileDialog,
+    QFormLayout,
+    QFrame,
+    QGroupBox,
+    QHBoxLayout,
+    QLabel,
+    QLineEdit,
+    QMessageBox,
+    QPushButton,
+    QScrollArea,
+    QSpinBox,
+    QVBoxLayout,
+    QWidget,
+)
+
+from app import paths
+from app.context import AppContext
+from app.envfile import update_env_file
+from app.settings import AppSettings
+
+
+class SettingsTab(QWidget):
+    def __init__(self, context: AppContext, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.context = context
+        self._build_ui()
+        self._connect()
+        self._refresh()
+
+    # -- UI ---------------------------------------------------------------
+    def _build_ui(self) -> None:
+        outer = QVBoxLayout(self)
+        outer.setContentsMargins(0, 0, 0, 0)
+
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QFrame.Shape.NoFrame)
+        outer.addWidget(scroll)
+
+        content = QWidget()
+        layout = QVBoxLayout(content)
+        layout.setContentsMargins(18, 18, 18, 18)
+        layout.setSpacing(12)
+        scroll.setWidget(content)
+
+        # Paths
+        paths_group = QGroupBox("Files and database")
+        paths_form = QFormLayout(paths_group)
+        self.resume_edit = QLineEdit()
+        self.resume_btn = QPushButton("Browse…")
+        paths_form.addRow("Resume PDF:", self._with_button(self.resume_edit, self.resume_btn))
+        self.csv_edit = QLineEdit()
+        self.csv_btn = QPushButton("Browse…")
+        paths_form.addRow("Jobs CSV:", self._with_button(self.csv_edit, self.csv_btn))
+        self.db_edit = QLineEdit()
+        self.db_btn = QPushButton("Browse…")
+        paths_form.addRow("Applications DB:", self._with_button(self.db_edit, self.db_btn))
+        self.model_edit = QLineEdit()
+        self.model_edit.setPlaceholderText("gemini-2.5-flash")
+        paths_form.addRow("Gemini model:", self.model_edit)
+        self.score_spin = QSpinBox()
+        self.score_spin.setRange(1, 100)
+        paths_form.addRow("Minimum fit score:", self.score_spin)
+        layout.addWidget(paths_group)
+
+        # Credentials
+        credentials_group = QGroupBox("Credentials (.env)")
+        credentials_form = QFormLayout(credentials_group)
+        self.api_key_edit = QLineEdit()
+        self.api_key_edit.setEchoMode(QLineEdit.EchoMode.Password)
+        self.api_key_edit.setPlaceholderText("GEMINI_API_KEY")
+        credentials_form.addRow("Gemini API key:", self.api_key_edit)
+        self.gmail_edit = QLineEdit()
+        self.gmail_edit.setPlaceholderText("you@gmail.com")
+        credentials_form.addRow("Gmail address:", self.gmail_edit)
+        self.gmail_password_edit = QLineEdit()
+        self.gmail_password_edit.setEchoMode(QLineEdit.EchoMode.Password)
+        self.gmail_password_edit.setPlaceholderText("Gmail App Password")
+        credentials_form.addRow("Gmail app password:", self.gmail_password_edit)
+        self.env_path_label = QLabel()
+        self.env_path_label.setProperty("muted", True)
+        self.env_path_label.setWordWrap(True)
+        credentials_form.addRow("Env file:", self.env_path_label)
+        self.save_credentials_btn = QPushButton("Save credentials to .env")
+        credentials_form.addRow("", self.save_credentials_btn)
+        layout.addWidget(credentials_group)
+
+        # Environment
+        env_group = QGroupBox("Environment")
+        env_form = QFormLayout(env_group)
+        self.data_dir_label = QLabel()
+        self.data_dir_label.setWordWrap(True)
+        env_form.addRow("Data folder:", self.data_dir_label)
+        self.history_db_label = QLabel()
+        self.history_db_label.setWordWrap(True)
+        env_form.addRow("History DB:", self.history_db_label)
+        self.portable_label = QLabel()
+        env_form.addRow("Portable mode:", self.portable_label)
+        self.open_data_btn = QPushButton("Open data folder")
+        env_form.addRow("", self.open_data_btn)
+        layout.addWidget(env_group)
+
+        buttons = QHBoxLayout()
+        self.save_btn = QPushButton("Save settings")
+        self.save_btn.setProperty("accent", True)
+        self.reset_btn = QPushButton("Restore defaults")
+        buttons.addWidget(self.save_btn)
+        buttons.addWidget(self.reset_btn)
+        buttons.addStretch(1)
+        layout.addLayout(buttons)
+
+        self.status_label = QLabel("Settings are stored in the history database.")
+        self.status_label.setProperty("muted", True)
+        self.status_label.setWordWrap(True)
+        layout.addWidget(self.status_label)
+        layout.addStretch(1)
+
+    @staticmethod
+    def _with_button(edit: QLineEdit, button: QPushButton) -> QWidget:
+        container = QWidget()
+        row = QHBoxLayout(container)
+        row.setContentsMargins(0, 0, 0, 0)
+        row.addWidget(edit, 1)
+        row.addWidget(button)
+        return container
+
+    def _connect(self) -> None:
+        self.resume_btn.clicked.connect(
+            lambda: self._browse(self.resume_edit, "PDF files (*.pdf)", open_file=True)
+        )
+        self.csv_btn.clicked.connect(
+            lambda: self._browse(self.csv_edit, "CSV files (*.csv)", open_file=True)
+        )
+        self.db_btn.clicked.connect(
+            lambda: self._browse(self.db_edit, "SQLite database (*.db)", open_file=False)
+        )
+        self.save_btn.clicked.connect(self._save_settings)
+        self.reset_btn.clicked.connect(self._restore_defaults)
+        self.save_credentials_btn.clicked.connect(self._save_credentials)
+        self.open_data_btn.clicked.connect(self._open_data_folder)
+        self.context.settingChanged.connect(self._on_setting_changed)
+
+    # -- state ------------------------------------------------------------
+    def _refresh(self) -> None:
+        settings = self.context.settings
+        self.resume_edit.setText(settings.resume_path)
+        self.csv_edit.setText(settings.csv_path)
+        self.db_edit.setText(settings.db_path)
+        self.model_edit.setText(settings.model)
+        self.score_spin.setValue(settings.min_score)
+
+        self.api_key_edit.setText(os.environ.get("GEMINI_API_KEY", ""))
+        self.gmail_edit.setText(os.environ.get("GMAIL_ADDRESS", ""))
+        self.gmail_password_edit.setText(os.environ.get("GMAIL_APP_PASSWORD", ""))
+
+        self.env_path_label.setText(str(paths.env_file_path()))
+        self.data_dir_label.setText(str(paths.app_data_dir()))
+        self.history_db_label.setText(str(paths.history_db_path()))
+        self.portable_label.setText("Yes" if paths.is_portable() else "No")
+
+    def _on_setting_changed(self, name: str) -> None:
+        settings = self.context.settings
+        mapping = {
+            "resume_path": self.resume_edit,
+            "csv_path": self.csv_edit,
+            "db_path": self.db_edit,
+            "model": self.model_edit,
+        }
+        if name in mapping:
+            mapping[name].setText(str(getattr(settings, name)))
+        elif name == "min_score":
+            self.score_spin.setValue(settings.min_score)
+
+    def _browse(self, target: QLineEdit, file_filter: str, open_file: bool) -> None:
+        start = target.text().strip() or str(Path.home())
+        if open_file:
+            path, _ = QFileDialog.getOpenFileName(self, "Select file", start, file_filter)
+        else:
+            path, _ = QFileDialog.getSaveFileName(self, "Select database", start, file_filter)
+        if path:
+            target.setText(path)
+
+    # -- actions ----------------------------------------------------------
+    def _save_settings(self) -> None:
+        resume = self.resume_edit.text().strip()
+        csv_path = self.csv_edit.text().strip()
+        db_path = self.db_edit.text().strip()
+        if not resume or not csv_path or not db_path:
+            QMessageBox.warning(self, "Settings", "Resume, jobs CSV and database paths are required.")
+            return
+        self.context.update_setting("resume_path", resume)
+        self.context.update_setting("csv_path", csv_path)
+        self.context.update_setting("db_path", db_path)
+        self.context.update_setting("model", self.model_edit.text().strip())
+        self.context.update_setting("min_score", int(self.score_spin.value()))
+        self.status_label.setText("Settings saved.")
+
+    def _restore_defaults(self) -> None:
+        answer = QMessageBox.question(
+            self,
+            "Restore defaults",
+            "Reset paths, model and score to their defaults? "
+            "Nothing is saved until you press Save settings.",
+        )
+        if answer != QMessageBox.StandardButton.Yes:
+            return
+        defaults = AppSettings()
+        self.resume_edit.setText(defaults.resume_path)
+        self.csv_edit.setText(defaults.csv_path)
+        self.db_edit.setText(defaults.db_path)
+        self.model_edit.setText(defaults.model)
+        self.score_spin.setValue(defaults.min_score)
+        self.status_label.setText("Defaults loaded. Press Save settings to apply them.")
+
+    def _save_credentials(self) -> None:
+        updates = {
+            "GEMINI_API_KEY": self.api_key_edit.text().strip(),
+            "GMAIL_ADDRESS": self.gmail_edit.text().strip(),
+            "GMAIL_APP_PASSWORD": self.gmail_password_edit.text().strip(),
+        }
+        env_path = paths.env_file_path()
+        try:
+            update_env_file(env_path, updates)
+        except OSError as exc:
+            QMessageBox.critical(self, "Credentials", f"Could not write {env_path}:\n{exc}")
+            return
+        for key, value in updates.items():
+            if value:
+                os.environ[key] = value
+            else:
+                os.environ.pop(key, None)
+        self.status_label.setText(f"Credentials saved to {env_path}.")
+
+    def _open_data_folder(self) -> None:
+        folder = paths.ensure_app_data_dir()
+        QDesktopServices.openUrl(QUrl.fromLocalFile(str(folder)))
