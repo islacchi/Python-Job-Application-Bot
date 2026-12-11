@@ -75,8 +75,66 @@ def test_jobs_tab_collect_rejects_incomplete_row(qapp, context):
     tab._add_row(["Acme", "", "", ""])
     with pytest.raises(ValueError, match="missing"):
         tab._collect()
-    tab.table.setRowCount(0)
+    tab.model.setRowCount(0)
     window.close()
+
+
+def test_jobs_tab_collect_rejects_duplicate_emails(qapp, context):
+    window = MainWindow(context)
+    tab = window.jobs_tab
+    tab._add_row(["Acme", "Dev", "same@acme.test", "A"])
+    tab._add_row(["Beta", "QA", "SAME@acme.test", "B"])
+    with pytest.raises(ValueError, match="Duplicate HR email"):
+        tab._collect()
+    window.close()
+
+
+def test_jobs_tab_filter(qapp, context):
+    window = MainWindow(context)
+    tab = window.jobs_tab
+    tab._add_row(["Acme", "Dev", "hr@acme.test", "Build things"])
+    tab._add_row(["Beta", "QA", "qa@beta.test", "Test things"])
+    tab.search_edit.setText("acme")
+    assert tab.proxy.rowCount() == 1
+    tab.search_edit.setText("things")
+    assert tab.proxy.rowCount() == 2
+    tab.search_edit.setText("nothing")
+    assert tab.proxy.rowCount() == 0
+    tab.search_edit.setText("")
+    assert tab.proxy.rowCount() == 2
+    window.close()
+
+
+def test_jobs_tab_duplicate_selected(qapp, context):
+    window = MainWindow(context)
+    tab = window.jobs_tab
+    tab._add_row(["Acme", "Dev", "hr@acme.test", "Build things"])
+    tab.table.selectRow(0)
+    tab._duplicate_selected()
+    assert tab.model.rowCount() == 2
+    assert tab.model.item(1, 0).text() == "Acme"
+    window.close()
+
+
+def test_job_description_dialog(qapp):
+    from app.widgets.jobs_tab import JobDescriptionDialog
+
+    dialog = JobDescriptionDialog("old text")
+    dialog.editor.setPlainText("  new text  ")
+    assert dialog.text() == "new text"
+
+
+def test_csv_from_mime():
+    from PySide6.QtCore import QMimeData, QUrl
+
+    from app.widgets.jobs_tab import JobsTab
+
+    mime = QMimeData()
+    mime.setUrls([QUrl.fromLocalFile("C:/tmp/other.txt"), QUrl.fromLocalFile("C:/tmp/jobs.csv")])
+    assert JobsTab._csv_from_mime(mime) == "C:/tmp/jobs.csv"
+
+    empty = QMimeData()
+    assert JobsTab._csv_from_mime(empty) is None
 
 
 def test_draft_dialog_approve_uses_edits(qapp):
