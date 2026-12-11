@@ -50,7 +50,7 @@ It reads a resume PDF, compares it against job rows from a CSV, asks Gemini to s
 ├── tools/                    # Icon generation helper
 ├── main.py                   # CLI entrypoint
 ├── desktop.py                # Desktop launcher (used by PyInstaller)
-├── JobApplyBot.spec         # PyInstaller build spec
+├── JobApplyBot.spec          # PyInstaller build spec
 ├── build.ps1                 # Build bundle (+ optional installer)
 ├── package_portable.ps1      # Build portable ZIP
 ├── .env.example              # Environment variable template
@@ -310,7 +310,7 @@ The app picks these up automatically when present (otherwise install Tesseract/P
 
 ## Data, caching, and deduplication
 
-The app auto-creates `data/applications.db` with two tables:
+The CLI auto-creates `data/applications.db` (the desktop app uses the path configured in Settings) with two tables:
 
 - `applications`: logs processed applications
   - columns: `id`, `company`, `role`, `recipient_email` (UNIQUE), `fit_score`, `subject`, `body`, `status` (`dry_run`, `sent`, `skipped`), `applied_at` (ISO timestamp)
