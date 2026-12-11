@@ -1,0 +1,250 @@
+"""Tests for the reusable batch pipeline."""
+
+from __future__ import annotations
+
+from pathlib import Path
+from threading import Event
+
+import pytest
+
+from src import batch
+from src.batch import BatchCallbacks, RunOptions, load_jobs, run_batch, save_jobs
+
+CSV_HEADER = "company,role,hr_email,job_description\n"
+
+
+def write_csv(tmp_path: Path, rows: str = "Acme,Dev,hr@acme.test,Build things\n") -> Path:
+    path = tmp_path / "jobs.csv"
+    path.write_text(CSV_HEADER + rows, encoding="utf-8")
+    return path
+
+
+def make_options(tmp_path: Path, **overrides) -> RunOptions:
+    values = dict(
+        resume_path=str(tmp_path / "resume.pdf"),
+        csv_path=str(write_csv(tmp_path)),
+        db_path=str(tmp_path / "applications.db"),
+        min_score=70,
+    )
+    values.update(overrides)
+    return RunOptions(**values)
+
+
+@pytest.fixture()
+def fake_pipeline(monkeypatch):
+    """Replace the heavy pipeline functions with controllable fakes."""
+    state = {
+        "sent": [],
+        "logged": [],
+        "already_sent": set(),
+        "evaluate_error": None,
+        "send_error": None,
+        "results": {},
+    }
+
+    def fake_extract(path, conn=None, force_ocr=False, min_chars=100):
+        return "Jane Doe\nPython developer", "pypdf"
+
+    def fake_evaluate(resume_text, job, model=None):
+        if state["evaluate_error"]:
+            raise state["evaluate_error"]
+        default = {
+            "applicant_name": "Jane Doe",
+            "fit_score": 90,
+            "matched_skills": ["Python"],
+            "subject": f"Application for {job['role']}",
+            "body": "Hello, I am interested.",
+        }
+        return dict(state["results"].get(job["hr_email"], default))
+
+    def fake_send(**kwargs):
+        if state["send_error"]:
+            raise state["send_error"]
+        state["sent"].append(kwargs["recipient_email"])
+
+    def fake_is_already_sent(conn, recipient):
+        return recipient in state["already_sent"]
+
+    def fake_log(conn, **kwargs):
+        state["logged"].append(kwargs)
+        return len(state["logged"])
+
+    monkeypatch.setattr(batch, "extract_text_from_pdf", fake_extract)
+    monkeypatch.setattr(batch, "evaluate_job", fake_evaluate)
+    monkeypatch.setattr(batch, "send_email", fake_send)
+    monkeypatch.setattr(batch, "is_already_sent", fake_is_already_sent)
+    monkeypatch.setattr(batch, "log_application", fake_log)
+    monkeypatch.setattr(batch, "init_db", lambda path: _FakeConn())
+    return state
+
+
+class _FakeConn:
+    def close(self):
+        pass
+
+
+class RecordingCallbacks(BatchCallbacks):
+    def __init__(self):
+        self.logs = []
+        self.evaluated_jobs = []
+        self.outcomes = []
+        self.progress_events = []
+        self.decisions = []
+
+    def log(self, message, level="info"):
+        self.logs.append((level, message))
+
+    def progress(self, index, total):
+        self.progress_events.append((index, total))
+
+    def evaluated(self, job, result):
+        self.evaluated_jobs.append((job, result))
+
+    def decide(self, job, result):
+        return self.decisions.pop(0) if self.decisions else "send"
+
+    def outcome(self, outcome):
+        self.outcomes.append(outcome)
+
+
+# ---------------------------------------------------------------------------
+# CSV helpers
+# ---------------------------------------------------------------------------
+
+def test_load_jobs_valid(tmp_path):
+    path = write_csv(tmp_path, "Acme,Dev,hr@acme.test,Desc\n\n")
+    jobs = load_jobs(path)
+    assert len(jobs) == 1
+    assert jobs[0]["company"] == "Acme"
+
+
+def test_load_jobs_missing_file(tmp_path):
+    with pytest.raises(FileNotFoundError):
+        load_jobs(tmp_path / "missing.csv")
+
+
+def test_load_jobs_missing_columns(tmp_path):
+    path = tmp_path / "jobs.csv"
+    path.write_text("company,role\nAcme,Dev\n", encoding="utf-8")
+    with pytest.raises(ValueError, match="missing required columns"):
+        load_jobs(path)
+
+
+def test_load_jobs_missing_value(tmp_path):
+    path = write_csv(tmp_path, "Acme,,hr@acme.test,Desc\n")
+    with pytest.raises(ValueError, match="Missing 'role'"):
+        load_jobs(path)
+
+
+def test_save_jobs_roundtrip(tmp_path):
+    path = tmp_path / "out" / "jobs.csv"
+    jobs = [{"company": "A", "role": "R", "hr_email": "e@x.test", "job_description": "D"}]
+    save_jobs(path, jobs)
+    assert load_jobs(path) == jobs
+
+
+# ---------------------------------------------------------------------------
+# run_batch
+# ---------------------------------------------------------------------------
+
+def test_run_batch_dry_run(tmp_path, fake_pipeline):
+    callbacks = RecordingCallbacks()
+    summary = run_batch(make_options(tmp_path), callbacks)
+
+    assert summary.dry_run == 1
+    assert summary.sent == 0
+    assert not summary.cancelled
+    assert len(callbacks.evaluated_jobs) == 1
+    assert callbacks.outcomes[0].status == "dry_run"
+    assert fake_pipeline["logged"][0]["status"] == "dry_run"
+    assert not fake_pipeline["sent"]
+
+
+def test_run_batch_send(tmp_path, fake_pipeline, monkeypatch):
+    monkeypatch.setenv("GMAIL_ADDRESS", "me@gmail.com")
+    monkeypatch.setenv("GMAIL_APP_PASSWORD", "secret")
+    summary = run_batch(make_options(tmp_path, send=True))
+    assert summary.sent == 1
+    assert fake_pipeline["sent"] == ["hr@acme.test"]
+    assert fake_pipeline["logged"][0]["status"] == "sent"
+
+
+def test_run_batch_low_score_skipped(tmp_path, fake_pipeline):
+    fake_pipeline["results"]["hr@acme.test"] = {
+        "applicant_name": "Jane",
+        "fit_score": 10,
+        "matched_skills": [],
+        "subject": "S",
+        "body": "B",
+    }
+    callbacks = RecordingCallbacks()
+    summary = run_batch(make_options(tmp_path), callbacks)
+    assert summary.skipped == 1
+    assert summary.dry_run == 0
+    assert callbacks.outcomes[0].status == "skipped"
+    assert not fake_pipeline["logged"]
+
+
+def test_run_batch_already_sent_skipped(tmp_path, fake_pipeline):
+    fake_pipeline["already_sent"].add("hr@acme.test")
+    callbacks = RecordingCallbacks()
+    summary = run_batch(make_options(tmp_path), callbacks)
+    assert summary.skipped == 1
+    assert callbacks.outcomes[0].error == "Already sent"
+    assert not callbacks.evaluated_jobs
+
+
+def test_run_batch_evaluation_error_continues(tmp_path, fake_pipeline):
+    fake_pipeline["evaluate_error"] = RuntimeError("API down")
+    callbacks = RecordingCallbacks()
+    summary = run_batch(make_options(tmp_path), callbacks)
+    assert summary.skipped == 1
+    assert callbacks.outcomes[0].status == "error"
+    assert any(level == "error" for level, _ in callbacks.logs)
+
+
+def test_run_batch_send_error_logged(tmp_path, fake_pipeline, monkeypatch):
+    monkeypatch.setenv("GMAIL_ADDRESS", "me@gmail.com")
+    monkeypatch.setenv("GMAIL_APP_PASSWORD", "secret")
+    fake_pipeline["send_error"] = RuntimeError("SMTP down")
+    callbacks = RecordingCallbacks()
+    summary = run_batch(make_options(tmp_path, send=True), callbacks)
+    assert summary.sent == 0
+    assert summary.skipped == 1
+    assert callbacks.outcomes[0].status == "error"
+
+
+def test_run_batch_interactive_skip_and_quit(tmp_path, fake_pipeline):
+    callbacks = RecordingCallbacks()
+    callbacks.decisions = ["skip"]
+    summary = run_batch(make_options(tmp_path, interactive=True), callbacks)
+    assert summary.skipped == 1
+    assert fake_pipeline["logged"][0]["status"] == "skipped"
+
+    callbacks = RecordingCallbacks()
+    callbacks.decisions = ["quit"]
+    summary = run_batch(make_options(tmp_path, interactive=True), callbacks)
+    assert summary.cancelled
+    assert callbacks.outcomes[0].status == "quit"
+
+
+def test_run_batch_cancelled_before_start(tmp_path, fake_pipeline):
+    cancel = Event()
+    cancel.set()
+    summary = run_batch(make_options(tmp_path), cancel=cancel)
+    assert summary.cancelled
+    assert summary.evaluated == 0
+
+
+def test_run_batch_invalid_min_score(tmp_path, fake_pipeline):
+    with pytest.raises(ValueError):
+        run_batch(make_options(tmp_path, min_score=0))
+
+
+def test_run_batch_empty_csv(tmp_path, fake_pipeline):
+    options = make_options(tmp_path)
+    Path(options.csv_path).write_text(CSV_HEADER, encoding="utf-8")
+    callbacks = RecordingCallbacks()
+    summary = run_batch(options, callbacks)
+    assert summary.evaluated == 0
+    assert any("No jobs found" in message for _, message in callbacks.logs)

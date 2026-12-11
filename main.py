@@ -3,15 +3,12 @@
 from __future__ import annotations
 
 import argparse
-import csv
 import os
 import sys
 from pathlib import Path
 
-from src.db import init_db, is_already_sent, log_application
-from src.llm_matcher import evaluate_job
-from src.mailer import send_email
-from src.resume_parser import OCRDependencyError, extract_text_from_pdf
+from src.batch import BatchCallbacks, RunOptions, run_batch
+from src.resume_parser import OCRDependencyError
 
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
@@ -63,33 +60,6 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     return parser.parse_args(argv)
 
 
-def _load_jobs(csv_path: Path) -> list[dict[str, str]]:
-    if not csv_path.exists():
-        raise FileNotFoundError(f"Jobs CSV not found: {csv_path}")
-    with csv_path.open("r", encoding="utf-8-sig", newline="") as f:
-        reader = csv.DictReader(f)
-        required = {"company", "role", "hr_email", "job_description"}
-        fieldnames = set(reader.fieldnames or [])
-        missing = required - fieldnames
-        if missing:
-            raise ValueError(
-                f"Jobs CSV is missing required columns: {sorted(missing)}. "
-                f"Found columns: {reader.fieldnames}"
-            )
-        rows = []
-        for i, row in enumerate(reader, start=2):
-            cleaned = {k: (v or "").strip() for k, v in row.items()}
-            # skip completely empty lines
-            if not any(cleaned.values()):
-                continue
-            # basic validation
-            for col in required:
-                if not cleaned.get(col):
-                    raise ValueError(f"Missing '{col}' in CSV row {i}: {cleaned}")
-            rows.append(cleaned)
-        return rows
-
-
 def _prompt_action() -> str:
     while True:
         choice = input("Action? [s]end / [k]ip / [q]uit: ").strip().lower()
@@ -113,6 +83,20 @@ def _print_draft(job: dict[str, str], result: dict) -> None:
     print("=" * 72)
 
 
+class _CliCallbacks(BatchCallbacks):
+    """Console rendering of pipeline events."""
+
+    def log(self, message: str, level: str = "info") -> None:
+        stream = sys.stderr if level == "error" else sys.stdout
+        print(message, file=stream)
+
+    def evaluated(self, job: dict[str, str], result: dict) -> None:
+        _print_draft(job, result)
+
+    def decide(self, job: dict[str, str], result: dict) -> str:
+        return {"s": "send", "k": "skip", "q": "quit"}[_prompt_action()]
+
+
 def main(argv: list[str] | None = None) -> int:
     args = parse_args(argv)
     try:
@@ -123,40 +107,9 @@ def main(argv: list[str] | None = None) -> int:
         # dotenv is optional at runtime if env vars are already set
         pass
 
-    resume_path = Path(args.resume)
-    csv_path = Path(args.csv)
-    db_path = Path(args.db)
-
     if not (1 <= args.min_score <= 100):
         print("Error: --min-score must be between 1 and 100.", file=sys.stderr)
         return 2
-
-    try:
-        jobs = _load_jobs(csv_path)
-    except Exception as e:
-        print(f"Error loading jobs CSV: {e}", file=sys.stderr)
-        return 2
-
-    if not jobs:
-        print("No jobs found in CSV.")
-        return 0
-
-    conn = init_db(str(db_path))
-
-    # Extract resume once (cached unless --force-ocr)
-    try:
-        resume_text, extraction_method = extract_text_from_pdf(
-            str(resume_path),
-            conn=conn,
-            force_ocr=args.force_ocr,
-        )
-    except (FileNotFoundError, OCRDependencyError, RuntimeError, ValueError) as e:
-        print(f"Error extracting resume: {e}", file=sys.stderr)
-        return 2
-
-    print(f"[main] Resume extraction method used: {extraction_method}")
-    print(f"[main] Loaded {len(jobs)} job(s) from {csv_path}")
-    print(f"[main] Mode: {'SEND' if args.send else 'DRY-RUN'} | min_score={args.min_score} | interactive={args.interactive} | model={args.model}")
 
     sender_email = (os.environ.get("GMAIL_ADDRESS") or "").strip()
     app_password = (os.environ.get("GMAIL_APP_PASSWORD") or "").strip()
@@ -167,114 +120,31 @@ def main(argv: list[str] | None = None) -> int:
         )
         return 2
 
-    processed = 0
-    sent = 0
-    dry_runs = 0
-    skipped = 0
+    options = RunOptions(
+        resume_path=str(Path(args.resume)),
+        csv_path=str(Path(args.csv)),
+        db_path=str(Path(args.db)),
+        min_score=args.min_score,
+        send=args.send,
+        interactive=args.interactive,
+        force_ocr=args.force_ocr,
+        model=args.model,
+    )
 
-    for job in jobs:
-        recipient = job["hr_email"].strip().lower()
-        company = job["company"]
-        role = job["role"]
-
-        if is_already_sent(conn, recipient):
-            print(f"[skip] Already sent: {company} / {role} <{recipient}>")
-            skipped += 1
-            continue
-
-        print(f"\n[eval] Evaluating: {company} / {role} <{recipient}>")
-        try:
-            result = evaluate_job(resume_text, job, model=args.model)
-        except Exception as e:
-            print(f"[error] LLM evaluation failed for {company} / {role}: {e}", file=sys.stderr)
-            skipped += 1
-            continue
-
-        _print_draft(job, result)
-        processed += 1
-
-        score = int(result["fit_score"])
-        if score < args.min_score:
-            print(f"[skip] Fit score {score} < min-score {args.min_score}; not sending.")
-            skipped += 1
-            continue
-
-        action = "s"
-        if args.interactive:
-            action = _prompt_action()
-
-        if action == "q":
-            print("[quit] Stopping at user request.")
-            break
-        if action == "k":
-            print(f"[skip] Skipped by user: {company} / {role}")
-            log_application(
-                conn,
-                company=company,
-                role=role,
-                recipient_email=recipient,
-                fit_score=score,
-                subject=result["subject"],
-                body=result["body"],
-                status="skipped",
-            )
-            skipped += 1
-            continue
-
-        # action == 's'
-        if args.send:
-            try:
-                # Re-read creds in case loaded from .env only
-                sender = (os.environ.get("GMAIL_ADDRESS") or "").strip()
-                password = (os.environ.get("GMAIL_APP_PASSWORD") or "").strip()
-                if not sender or not password:
-                    raise ValueError("Missing GMAIL_ADDRESS or GMAIL_APP_PASSWORD for sending.")
-                send_email(
-                    sender_email=sender,
-                    app_password=password,
-                    applicant_name=result["applicant_name"],
-                    recipient_email=recipient,
-                    subject=result["subject"],
-                    body=result["body"],
-                    resume_path=str(resume_path),
-                )
-                log_application(
-                    conn,
-                    company=company,
-                    role=role,
-                    recipient_email=recipient,
-                    fit_score=score,
-                    subject=result["subject"],
-                    body=result["body"],
-                    status="sent",
-                )
-                sent += 1
-                print(f"[sent] Email sent to {recipient}")
-            except Exception as e:
-                print(f"[error] Failed to send to {recipient}: {e}", file=sys.stderr)
-                skipped += 1
-        else:
-            log_application(
-                conn,
-                company=company,
-                role=role,
-                recipient_email=recipient,
-                fit_score=score,
-                subject=result["subject"],
-                body=result["body"],
-                status="dry_run",
-            )
-            dry_runs += 1
-            print(f"[dry-run] Draft logged (not sent) for {recipient}")
+    try:
+        summary = run_batch(options, _CliCallbacks())
+    except (FileNotFoundError, OCRDependencyError, RuntimeError, ValueError) as e:
+        print(f"Error: {e}", file=sys.stderr)
+        return 2
 
     print("\nSummary:")
-    print(f"  evaluated: {processed}")
-    print(f"  sent:      {sent}")
-    print(f"  dry_run:   {dry_runs}")
-    print(f"  skipped:   {skipped}")
-    print(f"  db:        {db_path}")
-
-    conn.close()
+    print(f"  evaluated: {summary.evaluated}")
+    print(f"  sent:      {summary.sent}")
+    print(f"  dry_run:   {summary.dry_run}")
+    print(f"  skipped:   {summary.skipped}")
+    if summary.cancelled:
+        print("  stopped:   yes")
+    print(f"  db:        {options.db_path}")
     return 0
 
 
