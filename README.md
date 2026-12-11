@@ -13,7 +13,8 @@ It reads a resume PDF, compares it against job rows from a CSV, asks Gemini to s
 
 ## Features
 
-- Native dark-themed desktop UI (PySide6): resume extraction preview, editable jobs table, background batch runs with draft review, run history and settings
+- Native dark-themed desktop UI (PySide6): resume preview with drag-drop, sortable/filterable jobs table with description editor, background batch runs with live stats and draft review, exportable history and settings
+- Keyboard shortcuts and menu actions for the common workflows
 - Multi-tier resume extraction with fallback: `pypdf` -> `pdfplumber` -> Tesseract OCR (`pdf2image` + `pytesseract`)
 - SHA-256 resume caching in SQLite (avoids re-parsing/OCR when the same PDF is used again)
 - Gemini-powered job evaluation + draft generation (strict JSON response)
@@ -254,11 +255,13 @@ python -m app
 
 The desktop app wraps the same pipeline in a native Qt UI:
 
-- **Resume**: pick a resume PDF, optionally force OCR, extract and preview the text (runs in the background).
-- **Jobs**: load the CSV into an editable table, add/remove rows, and save it back.
-- **Run**: choose model and minimum score, run in dry-run or send mode, optionally review every draft (with editable subject/body) before it is sent. The batch runs in a background thread with a live log and progress bar.
-- **History**: browse logged applications and past runs, including each run's items and drafts.
+- **Resume**: pick (or drag in) a resume PDF, optionally force OCR, extract and preview the text in the background.
+- **Jobs**: load the CSV into a sortable, filterable table (or drag the file onto the tab), edit cells inline, open long descriptions in a dedicated editor, duplicate/remove rows, and save back with validation (required fields + duplicate HR emails).
+- **Run**: choose model and minimum score, run in dry-run or send mode, optionally review every draft (with editable subject/body) before it is sent. Runs happen in a background thread with stat cards, a live job-results table, elapsed timer, progress bar, and a capped log you can copy or save.
+- **History**: debounced search, status filters, all-time totals, copyable drafts, and CSV export for both applications and run items.
 - **Settings**: paths, model/score defaults, Gmail/Gemini credentials, and environment info.
+
+Common shortcuts: `Ctrl+O` open jobs CSV, `Ctrl+S` save jobs CSV, `Ctrl+R` start run, `Ctrl+.` stop run, `Ctrl+1…5` switch tabs.
 
 Window geometry and the selected tab are restored on the next launch.
 
