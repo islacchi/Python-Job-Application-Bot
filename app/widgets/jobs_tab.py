@@ -91,6 +91,7 @@ class JobsTab(QWidget):
         self.search_edit = QLineEdit()
         self.search_edit.setPlaceholderText("Filter by company, role, email or description…")
         self.search_edit.setClearButtonEnabled(True)
+        self.search_edit.setToolTip("Filter the table without changing the CSV")
         search_row.addWidget(self.search_edit, 1)
         layout.addLayout(search_row)
 
@@ -103,6 +104,7 @@ class JobsTab(QWidget):
 
         self.table = QTableView()
         self.table.setModel(self.proxy)
+        self.table.setToolTip("Double-click a job description to edit it in a larger editor")
         self.table.setAlternatingRowColors(True)
         self.table.setSortingEnabled(True)
         self.table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
@@ -127,7 +129,9 @@ class JobsTab(QWidget):
         buttons = QHBoxLayout()
         self.add_btn = QPushButton("Add job")
         self.duplicate_btn = QPushButton("Duplicate")
+        self.duplicate_btn.setToolTip("Append copies of the selected rows")
         self.remove_btn = QPushButton("Remove selected")
+        self.remove_btn.setToolTip("Remove the selected rows from the table")
         self.remove_btn.setProperty("danger", True)
         self.save_btn = QPushButton("Save CSV")
         self.save_btn.setProperty("accent", True)
@@ -142,12 +146,12 @@ class JobsTab(QWidget):
         layout.addLayout(buttons)
 
     def _connect(self) -> None:
-        self.browse_btn.clicked.connect(self._browse)
-        self.load_btn.clicked.connect(self._load)
+        self.browse_btn.clicked.connect(self.open_csv)
+        self.load_btn.clicked.connect(self.load_csv)
         self.add_btn.clicked.connect(lambda: self._add_row())
         self.duplicate_btn.clicked.connect(self._duplicate_selected)
         self.remove_btn.clicked.connect(self._remove_selected)
-        self.save_btn.clicked.connect(self._save)
+        self.save_btn.clicked.connect(self.save_csv)
         self.search_edit.textChanged.connect(self._apply_filter)
         self.table.doubleClicked.connect(self._edit_description)
         self.path_edit.editingFinished.connect(self._path_committed)
@@ -261,7 +265,7 @@ class JobsTab(QWidget):
         if path:
             self.path_edit.setText(path)
             self._path_committed()
-            self._load()
+            self.load_csv()
             event.acceptProposedAction()
 
     @staticmethod
@@ -275,15 +279,15 @@ class JobsTab(QWidget):
         return None
 
     # -- actions ----------------------------------------------------------
-    def _browse(self) -> None:
+    def open_csv(self) -> None:
         start = self.path_edit.text().strip() or str(Path.home())
         path, _ = QFileDialog.getOpenFileName(self, "Select jobs CSV", start, "CSV files (*.csv)")
         if path:
             self.path_edit.setText(path)
             self._path_committed()
-            self._load()
+            self.load_csv()
 
-    def _load(self) -> None:
+    def load_csv(self) -> None:
         path = self.path_edit.text().strip()
         if not path:
             QMessageBox.warning(self, "Jobs", "Please choose a jobs CSV first.")
@@ -305,7 +309,7 @@ class JobsTab(QWidget):
         self._update_status()
         self.status_label.setText(f"Loaded {len(jobs)} job(s) from {Path(path).name}.")
 
-    def _save(self) -> None:
+    def save_csv(self) -> None:
         path = self.path_edit.text().strip()
         if not path:
             QMessageBox.warning(self, "Jobs", "Please choose a jobs CSV path first.")

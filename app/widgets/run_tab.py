@@ -127,8 +127,11 @@ class RunTab(QWidget):
 
         checks = QHBoxLayout()
         self.send_check = QCheckBox("Send emails (otherwise dry-run)")
+        self.send_check.setToolTip("Actually send emails. Leave unchecked for a safe dry-run.")
         self.review_check = QCheckBox("Review each draft")
+        self.review_check.setToolTip("Open each qualifying draft for approval before it is sent.")
         self.force_ocr_check = QCheckBox("Force OCR")
+        self.force_ocr_check.setToolTip("Ignore the cached resume text and run OCR again.")
         checks.addWidget(self.send_check)
         checks.addWidget(self.review_check)
         checks.addWidget(self.force_ocr_check)
@@ -138,8 +141,10 @@ class RunTab(QWidget):
         actions = QHBoxLayout()
         self.start_btn = QPushButton("Start run")
         self.start_btn.setProperty("accent", True)
+        self.start_btn.setToolTip("Run the batch in the background (Ctrl+R)")
         self.stop_btn = QPushButton("Stop")
         self.stop_btn.setProperty("danger", True)
+        self.stop_btn.setToolTip("Stop after the current job (Ctrl+.)")
         self.stop_btn.setEnabled(False)
         actions.addWidget(self.start_btn)
         actions.addWidget(self.stop_btn)
@@ -238,8 +243,8 @@ class RunTab(QWidget):
             lambda value: self.context.update_setting("min_score", int(value))
         )
         self.send_check.toggled.connect(self._on_send_toggled)
-        self.start_btn.clicked.connect(self._start)
-        self.stop_btn.clicked.connect(self._stop)
+        self.start_btn.clicked.connect(self.start_run)
+        self.stop_btn.clicked.connect(self.stop_run)
         self.clear_btn.clicked.connect(self.log_view.clear)
         self.copy_log_btn.clicked.connect(self._copy_log)
         self.save_log_btn.clicked.connect(self._save_log)
@@ -353,7 +358,7 @@ class RunTab(QWidget):
         self.skipped_stat.set_value(skipped)
 
     # -- actions ----------------------------------------------------------
-    def _start(self) -> None:
+    def start_run(self) -> None:
         resume = self.resume_edit.text().strip()
         csv_path = self.csv_edit.text().strip()
         if not resume or not Path(resume).exists():
@@ -436,7 +441,7 @@ class RunTab(QWidget):
         self._set_running(True)
         QThreadPool.globalInstance().start(worker)
 
-    def _stop(self) -> None:
+    def stop_run(self) -> None:
         if self._worker is not None:
             self._worker.cancel()
             self.stop_btn.setEnabled(False)

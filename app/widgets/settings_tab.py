@@ -93,6 +93,8 @@ class SettingsTab(QWidget):
         credentials_form.addRow("Env file:", self.env_path_label)
         self.save_credentials_btn = QPushButton("Save credentials to .env")
         credentials_form.addRow("", self.save_credentials_btn)
+        self.open_env_btn = QPushButton("Open .env folder")
+        credentials_form.addRow("", self.open_env_btn)
         layout.addWidget(credentials_group)
 
         # Environment
@@ -147,6 +149,7 @@ class SettingsTab(QWidget):
         self.save_btn.clicked.connect(self._save_settings)
         self.reset_btn.clicked.connect(self._restore_defaults)
         self.save_credentials_btn.clicked.connect(self._save_credentials)
+        self.open_env_btn.clicked.connect(self._open_env_folder)
         self.open_data_btn.clicked.connect(self._open_data_folder)
         self.context.settingChanged.connect(self._on_setting_changed)
 
@@ -243,4 +246,9 @@ class SettingsTab(QWidget):
 
     def _open_data_folder(self) -> None:
         folder = paths.ensure_app_data_dir()
+        QDesktopServices.openUrl(QUrl.fromLocalFile(str(folder)))
+
+    def _open_env_folder(self) -> None:
+        folder = paths.env_file_path().parent
+        folder.mkdir(parents=True, exist_ok=True)
         QDesktopServices.openUrl(QUrl.fromLocalFile(str(folder)))

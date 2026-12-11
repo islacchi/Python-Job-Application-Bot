@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from PySide6.QtGui import QAction, QCloseEvent, QIcon, QKeySequence
-from PySide6.QtWidgets import QMainWindow, QMessageBox, QTabWidget
+from PySide6.QtWidgets import QLabel, QMainWindow, QMessageBox, QTabWidget
 
 from app import database, paths
 from app.context import AppContext
@@ -41,23 +41,89 @@ class MainWindow(QMainWindow):
         self.tabs.addTab(self.run_tab, "Run")
         self.tabs.addTab(self.history_tab, "History")
         self.tabs.addTab(self.settings_tab, "Settings")
+        self.tabs.setTabToolTip(0, "Extract and preview text from your resume PDF")
+        self.tabs.setTabToolTip(1, "Edit, filter and save the jobs CSV queue")
+        self.tabs.setTabToolTip(2, "Configure and run the application batch")
+        self.tabs.setTabToolTip(3, "Browse applications, drafts and past runs")
+        self.tabs.setTabToolTip(4, "Paths, defaults, credentials and environment info")
 
         self._build_menu()
         self._restore_state()
         self.statusBar().showMessage(f"Data folder: {paths.app_data_dir()}")
+        self.mode_label = QLabel(self._mode_text())
+        self.mode_label.setProperty("muted", True)
+        self.mode_label.setToolTip(str(paths.history_db_path()))
+        self.statusBar().addPermanentWidget(self.mode_label)
+
+    @staticmethod
+    def _mode_text() -> str:
+        if paths.is_portable():
+            mode = "Portable"
+        elif paths.is_frozen():
+            mode = "Installed"
+        else:
+            mode = "Development"
+        return f"{mode} · v{__version__}"
 
     # -- menu -------------------------------------------------------------
     def _build_menu(self) -> None:
         file_menu = self.menuBar().addMenu("&File")
+
+        open_action = QAction("&Open jobs CSV…", self)
+        open_action.setShortcut(QKeySequence.StandardKey.Open)
+        open_action.setStatusTip("Load a jobs CSV into the Jobs tab")
+        open_action.triggered.connect(self.jobs_tab.open_csv)
+        file_menu.addAction(open_action)
+
+        save_action = QAction("&Save jobs CSV", self)
+        save_action.setShortcut(QKeySequence.StandardKey.Save)
+        save_action.setStatusTip("Save the Jobs tab table back to CSV")
+        save_action.triggered.connect(self.jobs_tab.save_csv)
+        file_menu.addAction(save_action)
+        file_menu.addSeparator()
+
         quit_action = QAction("Quit", self)
         quit_action.setShortcut(QKeySequence.StandardKey.Quit)
         quit_action.triggered.connect(self.close)
         file_menu.addAction(quit_action)
 
+        run_menu = self.menuBar().addMenu("&Run")
+        start_action = QAction("&Start run", self)
+        start_action.setShortcut(QKeySequence("Ctrl+R"))
+        start_action.setStatusTip("Start the configured batch in the background")
+        start_action.triggered.connect(self.run_tab.start_run)
+        run_menu.addAction(start_action)
+
+        stop_action = QAction("S&top run", self)
+        stop_action.setShortcut(QKeySequence("Ctrl+."))
+        stop_action.setStatusTip("Stop after the current job")
+        stop_action.triggered.connect(self.run_tab.stop_run)
+        run_menu.addAction(stop_action)
+
+        view_menu = self.menuBar().addMenu("&View")
+        for index in range(self.tabs.count()):
+            title = self.tabs.tabText(index)
+            action = QAction(title, self)
+            action.setShortcut(QKeySequence(f"Ctrl+{index + 1}"))
+            action.triggered.connect(
+                lambda checked=False, tab_index=index: self.tabs.setCurrentIndex(tab_index)
+            )
+            view_menu.addAction(action)
+
         help_menu = self.menuBar().addMenu("&Help")
+        data_action = QAction("Open data folder", self)
+        data_action.triggered.connect(self._open_data_folder)
+        help_menu.addAction(data_action)
         about_action = QAction("About", self)
         about_action.triggered.connect(self._show_about)
         help_menu.addAction(about_action)
+
+    def _open_data_folder(self) -> None:
+        from PySide6.QtCore import QUrl
+        from PySide6.QtGui import QDesktopServices
+
+        folder = paths.ensure_app_data_dir()
+        QDesktopServices.openUrl(QUrl.fromLocalFile(str(folder)))
 
     def _show_about(self) -> None:
         QMessageBox.about(

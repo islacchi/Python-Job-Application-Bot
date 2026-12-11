@@ -45,6 +45,14 @@ def test_main_window_builds(qapp, context):
     window.close()
 
 
+def test_main_window_menus_and_mode(qapp, context):
+    window = MainWindow(context)
+    menus = [action.text() for action in window.menuBar().actions()]
+    assert {"&File", "&Run", "&View", "&Help"} <= set(menus)
+    assert window.mode_label.text().split(" · ")[0] in {"Development", "Installed", "Portable"}
+    window.close()
+
+
 def test_window_geometry_persisted(qapp, context):
     window = MainWindow(context)
     window.resize(900, 640)
@@ -135,6 +143,19 @@ def test_csv_from_mime():
 
     empty = QMimeData()
     assert JobsTab._csv_from_mime(empty) is None
+
+
+def test_pdf_from_mime():
+    from PySide6.QtCore import QMimeData, QUrl
+
+    from app.widgets.resume_tab import ResumeTab
+
+    mime = QMimeData()
+    mime.setUrls([QUrl.fromLocalFile("C:/tmp/notes.txt"), QUrl.fromLocalFile("C:/tmp/cv.pdf")])
+    assert ResumeTab._pdf_from_mime(mime) == "C:/tmp/cv.pdf"
+
+    empty = QMimeData()
+    assert ResumeTab._pdf_from_mime(empty) is None
 
 
 def test_run_tab_log_is_capped(qapp, context, monkeypatch):

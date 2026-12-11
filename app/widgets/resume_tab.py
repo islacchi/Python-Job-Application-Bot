@@ -38,6 +38,7 @@ class ResumeTab(QWidget):
     def __init__(self, context: AppContext, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self.context = context
+        self.setAcceptDrops(True)
         self._build_ui()
         self._connect()
         self._refresh_path()
@@ -61,8 +62,10 @@ class ResumeTab(QWidget):
 
         controls = QHBoxLayout()
         self.force_ocr = QCheckBox("Force OCR (bypass cache)")
+        self.force_ocr.setToolTip("Ignore the cached resume text and run Tesseract OCR again.")
         self.extract_btn = QPushButton("Extract text")
         self.extract_btn.setProperty("accent", True)
+        self.extract_btn.setToolTip("Extract resume text; results are cached by file hash.")
         controls.addWidget(self.force_ocr)
         controls.addStretch(1)
         controls.addWidget(self.extract_btn)
@@ -107,6 +110,28 @@ class ResumeTab(QWidget):
         if path:
             self.path_edit.setText(path)
             self._path_committed()
+
+    # -- drag and drop ----------------------------------------------------
+    def dragEnterEvent(self, event) -> None:  # noqa: N802 - Qt API
+        if self._pdf_from_mime(event.mimeData()):
+            event.acceptProposedAction()
+
+    def dropEvent(self, event) -> None:  # noqa: N802 - Qt API
+        path = self._pdf_from_mime(event.mimeData())
+        if path:
+            self.path_edit.setText(path)
+            self._path_committed()
+            event.acceptProposedAction()
+
+    @staticmethod
+    def _pdf_from_mime(mime) -> str | None:
+        if not mime.hasUrls():
+            return None
+        for url in mime.urls():
+            path = url.toLocalFile()
+            if path and path.lower().endswith(".pdf"):
+                return path
+        return None
 
     def _extract(self) -> None:
         path = self.path_edit.text().strip()
