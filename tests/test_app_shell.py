@@ -1,0 +1,75 @@
+"""Tests for the desktop shell (run offscreen)."""
+
+from __future__ import annotations
+
+import pytest
+from PySide6.QtWidgets import QApplication
+
+from app import database
+from app.context import AppContext
+from app.main_window import MainWindow
+from app.settings import AppSettings
+
+
+@pytest.fixture(scope="module")
+def qapp():
+    app = QApplication.instance() or QApplication([])
+    yield app
+
+
+@pytest.fixture()
+def context(tmp_path, monkeypatch):
+    monkeypatch.setenv("JOB_APPLY_BOT_PORTABLE", "1")
+    conn = database.init_history_db(tmp_path / "history.db")
+    settings = AppSettings(
+        resume_path=str(tmp_path / "resume.pdf"),
+        csv_path=str(tmp_path / "jobs.csv"),
+        db_path=str(tmp_path / "applications.db"),
+    )
+    ctx = AppContext(settings, conn)
+    yield ctx
+    ctx.close()
+    conn.close()
+
+
+def test_main_window_builds(qapp, context):
+    window = MainWindow(context)
+    tabs = [window.tabs.tabText(i) for i in range(window.tabs.count())]
+    assert "Resume" in tabs
+    assert "Jobs" in tabs
+    assert window.windowTitle().startswith("Job Apply Bot")
+    window.close()
+
+
+def test_window_geometry_persisted(qapp, context):
+    window = MainWindow(context)
+    window.resize(900, 640)
+    window.close()
+    saved = database.load_window_state(context.history, "main.geometry")
+    assert saved
+
+
+def test_jobs_tab_add_and_collect(qapp, context):
+    window = MainWindow(context)
+    tab = window.jobs_tab
+    tab._add_row(["Acme", "Dev", "hr@acme.test", "Build things"])
+    jobs = tab._collect()
+    assert jobs == [
+        {
+            "company": "Acme",
+            "role": "Dev",
+            "hr_email": "hr@acme.test",
+            "job_description": "Build things",
+        }
+    ]
+    window.close()
+
+
+def test_jobs_tab_collect_rejects_incomplete_row(qapp, context):
+    window = MainWindow(context)
+    tab = window.jobs_tab
+    tab._add_row(["Acme", "", "", ""])
+    with pytest.raises(ValueError, match="missing"):
+        tab._collect()
+    tab.table.setRowCount(0)
+    window.close()

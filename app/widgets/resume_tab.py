@@ -1,0 +1,143 @@
+"""Resume tab: pick a PDF, extract its text, and inspect the result."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+from PySide6.QtCore import QThreadPool
+from PySide6.QtWidgets import (
+    QCheckBox,
+    QFileDialog,
+    QGroupBox,
+    QHBoxLayout,
+    QLabel,
+    QLineEdit,
+    QMessageBox,
+    QPlainTextEdit,
+    QPushButton,
+    QVBoxLayout,
+    QWidget,
+)
+
+from app.context import AppContext
+from app.workers import TaskWorker
+from src.db import init_db
+from src.resume_parser import extract_text_from_pdf
+
+
+def _extract_resume(path: str, db_path: str, force_ocr: bool) -> tuple[str, str]:
+    """Worker entrypoint: extract resume text using a thread-local DB connection."""
+    conn = init_db(db_path)
+    try:
+        return extract_text_from_pdf(path, conn=conn, force_ocr=force_ocr)
+    finally:
+        conn.close()
+
+
+class ResumeTab(QWidget):
+    def __init__(self, context: AppContext, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.context = context
+        self._build_ui()
+        self._connect()
+        self._refresh_path()
+
+    # -- UI ---------------------------------------------------------------
+    def _build_ui(self) -> None:
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(18, 18, 18, 18)
+        layout.setSpacing(12)
+
+        file_group = QGroupBox("Resume PDF")
+        file_layout = QVBoxLayout(file_group)
+
+        row = QHBoxLayout()
+        self.path_edit = QLineEdit()
+        self.path_edit.setPlaceholderText("Path to your resume PDF")
+        self.browse_btn = QPushButton("Browse…")
+        row.addWidget(self.path_edit, 1)
+        row.addWidget(self.browse_btn)
+        file_layout.addLayout(row)
+
+        controls = QHBoxLayout()
+        self.force_ocr = QCheckBox("Force OCR (bypass cache)")
+        self.extract_btn = QPushButton("Extract text")
+        self.extract_btn.setProperty("accent", True)
+        controls.addWidget(self.force_ocr)
+        controls.addStretch(1)
+        controls.addWidget(self.extract_btn)
+        file_layout.addLayout(controls)
+
+        self.status_label = QLabel("Choose a resume PDF and extract its text.")
+        self.status_label.setProperty("muted", True)
+        self.status_label.setWordWrap(True)
+        file_layout.addWidget(self.status_label)
+
+        layout.addWidget(file_group)
+
+        text_group = QGroupBox("Extracted text")
+        text_layout = QVBoxLayout(text_group)
+        self.text_view = QPlainTextEdit()
+        self.text_view.setReadOnly(True)
+        self.text_view.setPlaceholderText("Extracted resume text will appear here…")
+        text_layout.addWidget(self.text_view)
+        layout.addWidget(text_group, 1)
+
+    def _connect(self) -> None:
+        self.browse_btn.clicked.connect(self._browse)
+        self.extract_btn.clicked.connect(self._extract)
+        self.path_edit.editingFinished.connect(self._path_committed)
+        self.context.settingChanged.connect(self._on_setting_changed)
+
+    # -- state ------------------------------------------------------------
+    def _refresh_path(self) -> None:
+        self.path_edit.setText(self.context.settings.resume_path)
+
+    def _on_setting_changed(self, name: str) -> None:
+        if name == "resume_path" and self.path_edit.text() != self.context.settings.resume_path:
+            self.path_edit.setText(self.context.settings.resume_path)
+
+    def _path_committed(self) -> None:
+        self.context.update_setting("resume_path", self.path_edit.text().strip())
+
+    # -- actions ----------------------------------------------------------
+    def _browse(self) -> None:
+        start = self.path_edit.text().strip() or str(Path.home())
+        path, _ = QFileDialog.getOpenFileName(self, "Select resume PDF", start, "PDF files (*.pdf)")
+        if path:
+            self.path_edit.setText(path)
+            self._path_committed()
+
+    def _extract(self) -> None:
+        path = self.path_edit.text().strip()
+        if not path:
+            QMessageBox.warning(self, "Resume", "Please choose a resume PDF first.")
+            return
+        if not Path(path).exists():
+            QMessageBox.warning(self, "Resume", f"File not found:\n{path}")
+            return
+
+        self.extract_btn.setEnabled(False)
+        self.status_label.setText("Extracting resume text… (OCR can take a while)")
+
+        worker = TaskWorker(
+            _extract_resume, path, self.context.settings.db_path, self.force_ocr.isChecked()
+        )
+        worker.signals.result.connect(self._on_extracted)
+        worker.signals.error.connect(self._on_error)
+        worker.signals.finished.connect(lambda: self.extract_btn.setEnabled(True))
+        QThreadPool.globalInstance().start(worker)
+
+    def _on_extracted(self, result: object) -> None:
+        text, method = result  # type: ignore[misc]
+        self.context.resume_text = text
+        self.context.resume_method = method
+        self.text_view.setPlainText(text)
+        self.status_label.setText(
+            f"Extracted {len(text):,} characters using {method}. "
+            "The text is cached for the next run."
+        )
+
+    def _on_error(self, message: str) -> None:
+        self.status_label.setText("Extraction failed.")
+        QMessageBox.critical(self, "Resume extraction failed", message)
