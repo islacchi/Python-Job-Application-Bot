@@ -1,6 +1,6 @@
 # job-apply-bot
 
-`job-apply-bot` is a modular Python CLI that automates job application evaluation, cover-letter drafting, email sending, and application tracking.
+`job-apply-bot` is a modular Python application that automates job application evaluation, cover-letter drafting, email sending, and application tracking. It ships with both a **PySide6 desktop UI** and a **CLI**.
 
 It reads a resume PDF, compares it against job rows from a CSV, asks Gemini to score the fit and draft a tailored application email, then (optionally) sends the email with your resume attached via Gmail SMTP. All results are logged in a local SQLite database.
 
@@ -13,12 +13,14 @@ It reads a resume PDF, compares it against job rows from a CSV, asks Gemini to s
 
 ## Features
 
+- Native dark-themed desktop UI (PySide6): resume extraction preview, editable jobs table, background batch runs with draft review, run history and settings
 - Multi-tier resume extraction with fallback: `pypdf` -> `pdfplumber` -> Tesseract OCR (`pdf2image` + `pytesseract`)
 - SHA-256 resume caching in SQLite (avoids re-parsing/OCR when the same PDF is used again)
 - Gemini-powered job evaluation + draft generation (strict JSON response)
 - Gmail SMTP send with resume PDF attachment
 - SQLite tracking + deduplication (skips recipients already marked `sent`)
 - CLI flags for resume path, CSV path, score threshold, dry-run/send, interactive approval, and forced OCR
+- Windows packaging: PyInstaller onedir bundle, Inno Setup installer, portable ZIP
 
 ## Project structure
 
@@ -27,13 +29,30 @@ It reads a resume PDF, compares it against job rows from a CSV, asks Gemini to s
 ├── data/
 │   ├── jobs.csv              # Input queue (company, role, hr_email, job_description)
 │   └── applications.db       # Auto-created SQLite database
+├── app/                      # PySide6 desktop application
+│   ├── __main__.py           # Desktop entrypoint (python -m app)
+│   ├── main_window.py        # Tabbed main window
+│   ├── theme.py              # Dark Qt stylesheet/palette
+│   ├── database.py           # history.db storage (runs, settings, geometry)
+│   ├── settings.py           # Persisted desktop preferences
+│   ├── context.py            # Shared state between tabs
+│   ├── workers.py            # QThreadPool batch/task workers
+│   └── widgets/              # Resume, Jobs, Run, History, Settings tabs + draft dialog
 ├── src/
 │   ├── __init__.py
+│   ├── batch.py              # Reusable batch pipeline (CLI + UI)
 │   ├── db.py                 # SQLite init, dedupe checks, logging, resume cache
 │   ├── resume_parser.py      # Multi-tier PDF extractor + SHA-256 cache
 │   ├── llm_matcher.py        # Gemini matcher (dynamic JSON output)
 │   └── mailer.py             # Gmail SMTP_SSL sender with PDF attachment
+├── assets/                   # App icon
+├── installer/                # Inno Setup script + version info
+├── tools/                    # Icon generation helper
 ├── main.py                   # CLI entrypoint
+├── desktop.py                # Desktop launcher (used by PyInstaller)
+├── JobApplyBot.spec         # PyInstaller build spec
+├── build.ps1                 # Build bundle (+ optional installer)
+├── package_portable.ps1      # Build portable ZIP
 ├── .env.example              # Environment variable template
 ├── requirements.txt
 └── README.md
@@ -223,6 +242,61 @@ python main.py --model gemini-3.5-flash-lite
 
 Or set `GEMINI_MODEL` in `.env`.
 
+## 6) Desktop app (PySide6)
+
+Launch the GUI:
+
+```powershell
+python desktop.py
+# or
+python -m app
+```
+
+The desktop app wraps the same pipeline in a native Qt UI:
+
+- **Resume**: pick a resume PDF, optionally force OCR, extract and preview the text (runs in the background).
+- **Jobs**: load the CSV into an editable table, add/remove rows, and save it back.
+- **Run**: choose model and minimum score, run in dry-run or send mode, optionally review every draft (with editable subject/body) before it is sent. The batch runs in a background thread with a live log and progress bar.
+- **History**: browse logged applications and past runs, including each run's items and drafts.
+- **Settings**: paths, model/score defaults, Gmail/Gemini credentials, and environment info.
+
+Window geometry and the selected tab are restored on the next launch.
+
+Where data lives:
+
+- **Installed build**: `%APPDATA%\JobApplyBot\history.db`, with the default applications database and `.env` in the same folder.
+- **Portable build** (`portable.flag` next to the executable, or `JOB_APPLY_BOT_PORTABLE=1`): everything lives in `data\` next to the executable.
+- **Development**: `data\` in the repo and `.env` in the project root.
+
+Credentials can be saved from the Settings tab or edited in `.env` directly.
+
+## 7) Building the Windows app
+
+Build-only dependencies:
+
+```powershell
+pip install -r requirements-build.txt
+winget install JRSoftware.InnoSetup   # only needed for the installer
+```
+
+Build commands:
+
+```powershell
+.\build.ps1               # tests + PyInstaller onedir bundle -> dist\JobApplyBot\JobApplyBot.exe
+.\build.ps1 -Installer     # also compiles installer\Output\JobApplyBot-Setup-1.0.0.exe
+.\package_portable.ps1     # bundle + portable flag/data -> dist\JobApplyBot-portable.zip
+```
+
+Optional OCR tools can be bundled for the portable build by placing them in `vendor\`:
+
+```text
+vendor\
+├── tesseract\tesseract.exe
+└── poppler\bin\pdftoppm.exe
+```
+
+The app picks these up automatically when present (otherwise install Tesseract/Poppler on PATH or set `POPPLER_PATH`).
+
 ## CLI options
 
 - `--resume <path>`: Resume PDF path (default: `data/resume.pdf`)
@@ -270,3 +344,9 @@ The tests cover:
 - Resume parser fallback logic and OCR-missing-dependency handling (mocked)
 - LLM response validation (mocked)
 - Mailer message/attachment/sending behavior (mocked)
+
+The desktop app is tested with pytest (Qt runs offscreen):
+
+```powershell
+python -m pytest -q
+```
