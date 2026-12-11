@@ -16,6 +16,7 @@ class AppContext(QObject):
     """State shared by all tabs: settings, connections and extracted resume."""
 
     settingChanged = Signal(str)
+    runFinished = Signal()
 
     def __init__(
         self,

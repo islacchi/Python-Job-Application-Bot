@@ -9,6 +9,7 @@ from app import database
 from app.context import AppContext
 from app.main_window import MainWindow
 from app.settings import AppSettings
+from app.widgets.draft_dialog import DraftDialog
 
 
 @pytest.fixture(scope="module")
@@ -37,6 +38,7 @@ def test_main_window_builds(qapp, context):
     tabs = [window.tabs.tabText(i) for i in range(window.tabs.count())]
     assert "Resume" in tabs
     assert "Jobs" in tabs
+    assert "Run" in tabs
     assert window.windowTitle().startswith("Job Apply Bot")
     window.close()
 
@@ -73,3 +75,35 @@ def test_jobs_tab_collect_rejects_incomplete_row(qapp, context):
         tab._collect()
     tab.table.setRowCount(0)
     window.close()
+
+
+def test_draft_dialog_approve_uses_edits(qapp):
+    job = {"company": "Acme", "role": "Dev", "hr_email": "hr@acme.test", "job_description": ""}
+    result = {
+        "applicant_name": "Jane",
+        "fit_score": 88,
+        "matched_skills": ["Python"],
+        "subject": "Old subject",
+        "body": "Old body",
+    }
+    dialog = DraftDialog(job, result, send_mode=False)
+    dialog.subject_edit.setText("New subject")
+    dialog.body_edit.setPlainText("New body")
+    dialog._approve()
+    assert dialog.decision == "send"
+    assert dialog.result["subject"] == "New subject"
+    assert dialog.result["body"] == "New body"
+
+
+def test_draft_dialog_reject_skips(qapp):
+    job = {"company": "Acme", "role": "Dev", "hr_email": "hr@acme.test", "job_description": ""}
+    result = {
+        "applicant_name": "Jane",
+        "fit_score": 88,
+        "matched_skills": [],
+        "subject": "S",
+        "body": "B",
+    }
+    dialog = DraftDialog(job, result, send_mode=True)
+    dialog.reject()
+    assert dialog.decision == "skip"
