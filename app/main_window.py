@@ -8,6 +8,7 @@ from PySide6.QtWidgets import QMainWindow, QMessageBox, QTabWidget
 from app import database, paths
 from app.context import AppContext
 from app.version import APP_NAME, __version__
+from app.widgets.history_tab import HistoryTab
 from app.widgets.jobs_tab import JobsTab
 from app.widgets.resume_tab import ResumeTab
 from app.widgets.run_tab import RunTab
@@ -32,9 +33,11 @@ class MainWindow(QMainWindow):
         self.resume_tab = ResumeTab(context)
         self.jobs_tab = JobsTab(context)
         self.run_tab = RunTab(context)
+        self.history_tab = HistoryTab(context)
         self.tabs.addTab(self.resume_tab, "Resume")
         self.tabs.addTab(self.jobs_tab, "Jobs")
         self.tabs.addTab(self.run_tab, "Run")
+        self.tabs.addTab(self.history_tab, "History")
 
         self._build_menu()
         self._restore_state()

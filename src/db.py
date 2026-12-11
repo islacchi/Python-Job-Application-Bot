@@ -138,3 +138,28 @@ def log_application(
     )
     conn.commit()
     return int(cur.lastrowid)
+
+
+def list_applications(
+    conn: sqlite3.Connection,
+    status: Optional[str] = None,
+    search: Optional[str] = None,
+    limit: int = 500,
+) -> list[dict[str, Any]]:
+    """Return recent application records, newest first, with optional filters."""
+    query = "SELECT * FROM applications"
+    clauses: list[str] = []
+    params: list[Any] = []
+    if status:
+        clauses.append("status = ?")
+        params.append(status)
+    if search:
+        like = f"%{search.strip()}%"
+        clauses.append("(company LIKE ? OR role LIKE ? OR recipient_email LIKE ? OR subject LIKE ?)")
+        params.extend([like, like, like, like])
+    if clauses:
+        query += " WHERE " + " AND ".join(clauses)
+    query += " ORDER BY id DESC LIMIT ?"
+    params.append(max(1, int(limit)))
+    rows = conn.execute(query, params).fetchall()
+    return [dict(row) for row in rows]

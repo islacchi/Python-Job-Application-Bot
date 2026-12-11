@@ -39,6 +39,7 @@ def test_main_window_builds(qapp, context):
     assert "Resume" in tabs
     assert "Jobs" in tabs
     assert "Run" in tabs
+    assert "History" in tabs
     assert window.windowTitle().startswith("Job Apply Bot")
     window.close()
 
@@ -107,3 +108,49 @@ def test_draft_dialog_reject_skips(qapp):
     dialog = DraftDialog(job, result, send_mode=True)
     dialog.reject()
     assert dialog.decision == "skip"
+
+
+def test_history_tab_lists_applications_and_runs(qapp, context):
+    from src.db import log_application
+
+    log_application(
+        context.applications(),
+        company="Acme",
+        role="Dev",
+        recipient_email="hr@acme.test",
+        fit_score=80,
+        subject="Subject",
+        body="Body",
+        status="sent",
+    )
+    run_id = database.start_run(
+        context.history,
+        mode="dry_run",
+        min_score=70,
+        model="gemini-test",
+        resume_path="resume.pdf",
+        csv_path="jobs.csv",
+    )
+    database.record_run_item(
+        context.history,
+        run_id,
+        company="Acme",
+        role="Dev",
+        recipient_email="hr@acme.test",
+        fit_score=80,
+        status="dry_run",
+        subject="Subject",
+        body="Body",
+    )
+    database.finish_run(context.history, run_id, status="completed", evaluated=1, dry_run=1)
+
+    window = MainWindow(context)
+    history = window.history_tab
+    assert history.apps_table.rowCount() == 1
+    assert history.runs_table.rowCount() == 1
+
+    history.runs_table.selectRow(0)
+    assert history.run_items_table.rowCount() == 1
+    history.run_items_table.selectRow(0)
+    assert "Subject" in history.run_item_details.toPlainText()
+    window.close()

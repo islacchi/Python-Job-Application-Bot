@@ -1,0 +1,71 @@
+"""Tests for filtered application listing."""
+
+from __future__ import annotations
+
+from src.db import init_db, list_applications, log_application
+
+
+def seed(conn) -> None:
+    log_application(
+        conn,
+        company="Acme",
+        role="Backend Dev",
+        recipient_email="sent@acme.test",
+        fit_score=90,
+        subject="Python role",
+        body="Body 1",
+        status="sent",
+    )
+    log_application(
+        conn,
+        company="Beta",
+        role="Data Engineer",
+        recipient_email="dry@beta.test",
+        fit_score=75,
+        subject="Data role",
+        body="Body 2",
+        status="dry_run",
+    )
+    log_application(
+        conn,
+        company="Gamma",
+        role="QA",
+        recipient_email="skip@gamma.test",
+        fit_score=40,
+        subject="QA role",
+        body="Body 3",
+        status="skipped",
+    )
+
+
+def test_list_applications_all_and_order(tmp_path):
+    conn = init_db(tmp_path / "applications.db")
+    seed(conn)
+    rows = list_applications(conn)
+    assert len(rows) == 3
+    assert rows[0]["company"] == "Gamma"  # newest first
+    conn.close()
+
+
+def test_list_applications_status_filter(tmp_path):
+    conn = init_db(tmp_path / "applications.db")
+    seed(conn)
+    rows = list_applications(conn, status="sent")
+    assert [row["recipient_email"] for row in rows] == ["sent@acme.test"]
+    conn.close()
+
+
+def test_list_applications_search(tmp_path):
+    conn = init_db(tmp_path / "applications.db")
+    seed(conn)
+    assert len(list_applications(conn, search="acme")) == 1
+    assert len(list_applications(conn, search="role")) == 3
+    assert list_applications(conn, search="nothing-here") == []
+    conn.close()
+
+
+def test_list_applications_limit(tmp_path):
+    conn = init_db(tmp_path / "applications.db")
+    seed(conn)
+    assert len(list_applications(conn, limit=2)) == 2
+    conn.close()
