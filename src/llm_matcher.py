@@ -6,6 +6,7 @@ No applicant profile data is hardcoded.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import time
@@ -78,6 +79,21 @@ def is_retryable_error(exc: BaseException) -> bool:
 def retry_delay(attempt: int) -> float:
     """Exponential backoff (2s, 4s, 8s, … capped at 30s)."""
     return min(RETRY_MAX_DELAY, RETRY_BASE_DELAY * (2 ** max(0, attempt - 1)))
+
+
+def cache_key(resume_text: str, job: dict[str, Any], model: str) -> str:
+    """Stable key for caching an evaluation (prompt version + inputs + model)."""
+    payload = "\x1f".join(
+        [
+            str(PROMPT_VERSION),
+            normalize_model_name(model),
+            str(job.get("job_description", "")),
+            str(job.get("company", "")),
+            str(job.get("role", "")),
+            resume_text,
+        ]
+    )
+    return hashlib.sha256(payload.encode("utf-8")).hexdigest()
 
 
 def _get_client(api_key: str | None = None):

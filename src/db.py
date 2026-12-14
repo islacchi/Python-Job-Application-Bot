@@ -14,7 +14,7 @@ from typing import Any
 
 from src.migrations import apply_migrations
 
-PIPELINE_SCHEMA_VERSION = 3
+PIPELINE_SCHEMA_VERSION = 4
 PIPELINE_STAGES = ("applied", "replied", "interview", "offer", "rejected", "withdrawn")
 CLOSED_STAGES = ("offer", "rejected", "withdrawn")
 
@@ -73,6 +73,24 @@ def _migration_3_tracking(conn: sqlite3.Connection) -> None:
 
 
 PIPELINE_MIGRATIONS.append(_migration_3_tracking)
+
+
+def _migration_4_llm_cache(conn: sqlite3.Connection) -> None:
+    conn.execute(
+        """
+        CREATE TABLE IF NOT EXISTS llm_cache (
+            key TEXT PRIMARY KEY,
+            response TEXT NOT NULL,
+            created_at TEXT NOT NULL
+        )
+        """
+    )
+    conn.execute(
+        "CREATE INDEX IF NOT EXISTS idx_llm_cache_created_at ON llm_cache(created_at)"
+    )
+
+
+PIPELINE_MIGRATIONS.append(_migration_4_llm_cache)
 
 
 def _utc_now_iso() -> str:
@@ -312,6 +330,41 @@ def application_stage_counts(conn: sqlite3.Connection) -> dict[str, int]:
         "SELECT stage, COUNT(*) AS count FROM applications GROUP BY stage"
     ).fetchall()
     return {(row["stage"] or "applied"): int(row["count"]) for row in rows}
+
+
+# ---------------------------------------------------------------------------
+# LLM response cache
+# ---------------------------------------------------------------------------
+
+def get_llm_cache(conn: sqlite3.Connection, key: str) -> str | None:
+    row = conn.execute("SELECT response FROM llm_cache WHERE key = ?", (key,)).fetchone()
+    return row["response"] if row is not None else None
+
+
+def put_llm_cache(conn: sqlite3.Connection, key: str, response: str) -> None:
+    conn.execute(
+        """
+        INSERT INTO llm_cache (key, response, created_at) VALUES (?, ?, ?)
+        ON CONFLICT(key) DO UPDATE SET response = excluded.response,
+            created_at = excluded.created_at
+        """,
+        (key, response, _utc_now_iso()),
+    )
+    conn.commit()
+
+
+def prune_llm_cache(conn: sqlite3.Connection, keep: int = 5000) -> int:
+    """Keep only the newest ``keep`` cached responses."""
+    cursor = conn.execute(
+        """
+        DELETE FROM llm_cache WHERE key NOT IN (
+            SELECT key FROM llm_cache ORDER BY created_at DESC LIMIT ?
+        )
+        """,
+        (max(0, int(keep)),),
+    )
+    conn.commit()
+    return max(0, int(cursor.rowcount))
 
 
 def application_status_counts(conn: sqlite3.Connection) -> dict[str, int]:

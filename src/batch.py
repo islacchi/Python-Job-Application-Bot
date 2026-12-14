@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import csv
 import io
+import json
 import os
 from dataclasses import dataclass
 from pathlib import Path
@@ -18,14 +19,17 @@ from typing import Any
 
 from src.db import (
     count_sent_since,
+    get_llm_cache,
     init_db,
     is_already_sent,
     local_day_start_iso,
     log_application,
+    prune_llm_cache,
+    put_llm_cache,
 )
 from src.errors import classify_exception
 from src.fsutil import atomic_write_text
-from src.llm_matcher import evaluate_job, resolve_model
+from src.llm_matcher import cache_key, evaluate_job, resolve_model, validate_match_result
 from src.mailer import send_email
 from src.resume_parser import extract_text_from_pdf
 
@@ -197,6 +201,11 @@ def run_batch(
         )
 
         total = len(jobs)
+        model_name = resolve_model(options.model)
+        try:
+            prune_llm_cache(conn)
+        except Exception:  # noqa: BLE001 - cache maintenance is best effort
+            pass
         for index, job in enumerate(jobs, start=1):
             _notify(callbacks, "progress", index - 1, total)
             if cancel.is_set():
@@ -219,21 +228,41 @@ def run_batch(
                 continue
 
             _notify(callbacks, "log", f"[eval] Evaluating: {label}")
-            try:
-                result = evaluate_job(resume_text, job, model=options.model)
-            except Exception as exc:  # noqa: BLE001 - per-job failure should not abort batch
-                category = classify_exception(exc)
-                message = f"LLM evaluation failed for {label}: {exc}"
-                _notify(callbacks, "log", f"[error:{category}] {message}", "error")
-                summary.skipped += 1
-                _notify(
-                    callbacks,
-                    "outcome",
-                    JobOutcome(
-                        job=job, status="error", error=message, category=category
-                    ),
-                )
-                continue
+            key = cache_key(resume_text, job, model_name)
+            result = None
+            cached = get_llm_cache(conn, key)
+            if cached:
+                try:
+                    result = validate_match_result(json.loads(cached))
+                except (ValueError, json.JSONDecodeError):
+                    result = None
+                if result is not None:
+                    _notify(callbacks, "log", f"[cache] Reusing evaluation for {label}")
+            if result is None:
+                try:
+                    result = evaluate_job(resume_text, job, model=options.model)
+                except Exception as exc:  # noqa: BLE001 - per-job failure should not abort batch
+                    category = classify_exception(exc)
+                    message = f"LLM evaluation failed for {label}: {exc}"
+                    _notify(callbacks, "log", f"[error:{category}] {message}", "error")
+                    summary.skipped += 1
+                    _notify(
+                        callbacks,
+                        "outcome",
+                        JobOutcome(
+                            job=job, status="error", error=message, category=category
+                        ),
+                    )
+                    continue
+                try:
+                    put_llm_cache(conn, key, json.dumps(result))
+                except Exception as exc:  # noqa: BLE001 - caching is best effort
+                    _notify(
+                        callbacks,
+                        "log",
+                        f"[warning:{classify_exception(exc)}] Could not cache evaluation: {exc}",
+                        "warning",
+                    )
 
             summary.evaluated += 1
             _notify(callbacks, "evaluated", job, result)

@@ -8,10 +8,13 @@ from src.db import (
     application_status_counts,
     count_follow_ups_due,
     count_sent_since,
+    get_llm_cache,
     init_db,
     list_applications,
     local_day_start_iso,
     log_application,
+    prune_llm_cache,
+    put_llm_cache,
     update_application_tracking,
 )
 
@@ -178,3 +181,19 @@ def test_local_day_start_is_timezone_aware():
 
     parsed = datetime.fromisoformat(local_day_start_iso())
     assert parsed.utcoffset() is not None
+
+
+def test_llm_cache_roundtrip_and_prune(tmp_path):
+    conn = init_db(tmp_path / "applications.db")
+    assert get_llm_cache(conn, "key") is None
+    put_llm_cache(conn, "key", '{"fit_score": 80}')
+    assert get_llm_cache(conn, "key") == '{"fit_score": 80}'
+    put_llm_cache(conn, "key", '{"fit_score": 90}')
+    assert get_llm_cache(conn, "key") == '{"fit_score": 90}'
+
+    for index in range(5):
+        put_llm_cache(conn, f"k{index}", "{}")
+    removed = prune_llm_cache(conn, keep=2)
+    assert removed == 4
+    assert conn.execute("SELECT COUNT(*) FROM llm_cache").fetchone()[0] == 2
+    conn.close()

@@ -7,6 +7,7 @@ from src.llm_matcher import (
     RECOMMENDED_MODEL,
     _build_prompt,
     _wrap_untrusted,
+    cache_key,
     evaluate_job,
     is_retired_model,
     is_retryable_error,
@@ -204,6 +205,17 @@ class TestLLMMatcher(unittest.TestCase):
         self.assertTrue(wrapped.endswith("</resume>"))
         self.assertEqual(wrapped.count("</resume>"), 1)
         self.assertIn("<\\/resume>", wrapped)
+
+    def test_cache_key_is_stable_and_sensitive(self):
+        job = {"company": "Acme", "role": "Dev", "job_description": "Build things"}
+        base = cache_key("resume text", job, "model-a")
+        self.assertEqual(base, cache_key("resume text", dict(job), "model-a"))
+        self.assertEqual(base, cache_key("resume text", job, "models/model-a"))
+        self.assertNotEqual(base, cache_key("resume text", job, "model-b"))
+        self.assertNotEqual(
+            base, cache_key("resume text", dict(job, job_description="Other"), "model-a")
+        )
+        self.assertNotEqual(base, cache_key("other resume", job, "model-a"))
 
 
 if __name__ == "__main__":

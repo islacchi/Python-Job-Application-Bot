@@ -82,8 +82,25 @@ def fake_pipeline(monkeypatch):
 
 
 class _FakeConn:
+    """In-memory SQLite connection with the real pipeline schema."""
+
+    def __init__(self):
+        import sqlite3
+
+        from src.db import PIPELINE_MIGRATIONS
+        from src.migrations import apply_migrations
+
+        self._conn = sqlite3.connect(":memory:")
+        apply_migrations(self._conn, PIPELINE_MIGRATIONS)
+
+    def execute(self, *args, **kwargs):
+        return self._conn.execute(*args, **kwargs)
+
+    def commit(self):
+        self._conn.commit()
+
     def close(self):
-        pass
+        self._conn.close()
 
 
 class RecordingCallbacks(BatchCallbacks):
@@ -319,6 +336,31 @@ def test_run_batch_daily_send_cap(tmp_path, fake_pipeline, monkeypatch):
     assert summary.sent == 1
     assert summary.cancelled
     assert any("Daily send cap" in message for _, message in callbacks.logs)
+
+
+def test_run_batch_reuses_llm_cache(tmp_path, fake_pipeline, monkeypatch):
+    from src.db import init_db as real_init_db
+
+    monkeypatch.setattr(batch, "init_db", real_init_db)
+    calls = []
+
+    def counting_evaluate(resume_text, job, model=None):
+        calls.append(job["hr_email"])
+        return {
+            "applicant_name": "Jane",
+            "fit_score": 90,
+            "matched_skills": [],
+            "subject": "S",
+            "body": "B",
+        }
+
+    monkeypatch.setattr(batch, "evaluate_job", counting_evaluate)
+    options = make_options(tmp_path)
+    first = run_batch(options)
+    second = run_batch(options)
+    assert first.dry_run == 1
+    assert second.dry_run == 1
+    assert calls == ["hr@acme.test"]
 
 
 def test_run_batch_interactive_skip_and_quit(tmp_path, fake_pipeline):
