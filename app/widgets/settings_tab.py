@@ -5,7 +5,7 @@ from __future__ import annotations
 import os
 from pathlib import Path
 
-from PySide6.QtCore import QUrl
+from PySide6.QtCore import QThreadPool, QUrl
 from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import (
     QFileDialog,
@@ -27,7 +27,9 @@ from app import paths
 from app.context import AppContext
 from app.envfile import update_env_file
 from app.settings import AppSettings
+from app.workers import TaskWorker
 from src.llm_matcher import RECOMMENDED_MODEL
+from src.mailer import check_gmail_login
 
 
 class SettingsTab(QWidget):
@@ -94,6 +96,9 @@ class SettingsTab(QWidget):
         credentials_form.addRow("Env file:", self.env_path_label)
         self.save_credentials_btn = QPushButton("Save credentials to .env")
         credentials_form.addRow("", self.save_credentials_btn)
+        self.test_mail_btn = QPushButton("Test Gmail login")
+        self.test_mail_btn.setToolTip("Connect to Gmail SMTP and log in without sending an email")
+        credentials_form.addRow("", self.test_mail_btn)
         self.open_env_btn = QPushButton("Open .env folder")
         credentials_form.addRow("", self.open_env_btn)
         layout.addWidget(credentials_group)
@@ -150,6 +155,7 @@ class SettingsTab(QWidget):
         self.save_btn.clicked.connect(self._save_settings)
         self.reset_btn.clicked.connect(self._restore_defaults)
         self.save_credentials_btn.clicked.connect(self._save_credentials)
+        self.test_mail_btn.clicked.connect(self._test_gmail_login)
         self.open_env_btn.clicked.connect(self._open_env_folder)
         self.open_data_btn.clicked.connect(self._open_data_folder)
         self.context.settingChanged.connect(self._on_setting_changed)
@@ -253,3 +259,26 @@ class SettingsTab(QWidget):
         folder = paths.env_file_path().parent
         folder.mkdir(parents=True, exist_ok=True)
         QDesktopServices.openUrl(QUrl.fromLocalFile(str(folder)))
+
+    def _test_gmail_login(self) -> None:
+        sender = self.gmail_edit.text().strip()
+        password = self.gmail_password_edit.text().strip()
+        if not sender or not password:
+            QMessageBox.warning(
+                self, "Gmail", "Enter the Gmail address and App Password first."
+            )
+            return
+        self.test_mail_btn.setEnabled(False)
+        self.status_label.setText("Testing Gmail SMTP login…")
+        worker = TaskWorker(check_gmail_login, sender_email=sender, app_password=password)
+        worker.signals.result.connect(self._on_mail_test_ok)
+        worker.signals.error.connect(self._on_mail_test_error)
+        worker.signals.finished.connect(lambda: self.test_mail_btn.setEnabled(True))
+        QThreadPool.globalInstance().start(worker)
+
+    def _on_mail_test_ok(self, _result: object) -> None:
+        self.status_label.setText("Gmail login OK.")
+
+    def _on_mail_test_error(self, message: str) -> None:
+        self.status_label.setText("Gmail login failed.")
+        QMessageBox.critical(self, "Gmail login failed", message)

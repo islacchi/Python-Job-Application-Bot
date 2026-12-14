@@ -18,7 +18,7 @@ It reads a resume PDF, compares it against job rows from a CSV, asks Gemini to s
 - Multi-tier resume extraction with fallback: `pypdf` -> `pdfplumber` -> Tesseract OCR (`pdf2image` + `pytesseract`)
 - SHA-256 resume caching in SQLite (avoids re-parsing/OCR when the same PDF is used again)
 - Gemini-powered job evaluation + draft generation (strict JSON response)
-- Gmail SMTP send with resume PDF attachment
+- Gmail SMTP send with resume PDF attachment (SSL on 465, STARTTLS fallback on 587)
 - SQLite tracking + deduplication (skips recipients already marked `sent`)
 - CLI flags for resume path, CSV path, score threshold, dry-run/send, interactive approval, and forced OCR
 - Windows packaging: PyInstaller onedir bundle, Inno Setup installer, portable ZIP
@@ -259,7 +259,7 @@ The desktop app wraps the same pipeline in a native Qt UI:
 - **Jobs**: load the CSV into a sortable, filterable table (or drag the file onto the tab), edit cells inline, open long descriptions in a dedicated editor, duplicate/remove rows, and save back with validation (required fields + duplicate HR emails).
 - **Run**: choose model and minimum score, run in dry-run or send mode, optionally review every draft (with editable subject/body) before it is sent. Runs happen in a background thread with stat cards, a live job-results table, elapsed timer, progress bar, and a capped log you can copy or save.
 - **History**: debounced search, status filters, all-time totals, copyable drafts, and CSV export for both applications and run items.
-- **Settings**: paths, model/score defaults, Gmail/Gemini credentials, and environment info.
+- **Settings**: paths, model/score defaults, Gmail/Gemini credentials, a Gmail login test, and environment info.
 
 Common shortcuts: `Ctrl+O` open jobs CSV, `Ctrl+S` save jobs CSV, `Ctrl+R` start run, `Ctrl+.` stop run, `Ctrl+1…5` switch tabs.
 
@@ -330,6 +330,7 @@ Behavior:
 - **`GEMINI_API_KEY is missing`**: create `.env` and set `GEMINI_API_KEY`.
 - **Gemini `404 NOT_FOUND` / model unavailable**: the model may have been retired. Pick another model in Settings (desktop) or with `--model`; `gemini-3.5-flash-lite` is the current default. Retired saved values are migrated automatically.
 - **`--send requires GMAIL_ADDRESS and GMAIL_APP_PASSWORD`**: add Gmail credentials to `.env` (App Password required).
+- **SMTP `Connection unexpectedly closed`**: port 465 is often blocked by VPNs, firewalls or ISPs. The app automatically retries port 587 with STARTTLS; also verify the App Password with Settings → Test Gmail login.
 - **Tesseract/Poppler error during OCR**: install the missing dependency and ensure it’s on PATH (or set `POPPLER_PATH`).
 - **No text extracted / poor extraction**: try `--force-ocr` (for scanned PDFs) and confirm Tesseract/Poppler are installed.
 - **Want to test safely before sending**: use dry-run (default) and `--interactive`; test with your own email address in `data/jobs.csv` before real outreach.
