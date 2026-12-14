@@ -330,7 +330,7 @@ Behavior:
 - **`GEMINI_API_KEY is missing`**: create `.env` and set `GEMINI_API_KEY`.
 - **Gemini `404 NOT_FOUND` / model unavailable**: the model may have been retired. Pick another model in Settings (desktop) or with `--model`; `gemini-3.5-flash-lite` is the current default. Retired saved values are migrated automatically.
 - **`--send requires GMAIL_ADDRESS and GMAIL_APP_PASSWORD`**: add Gmail credentials to `.env` (App Password required).
-- **SMTP `Connection unexpectedly closed`**: port 465 is often blocked by VPNs, firewalls or ISPs. The app automatically retries port 587 with STARTTLS; also verify the App Password with Settings → Test Gmail login.
+- **SMTP `Connection unexpectedly closed`**: if the ports connect but login is closed, the App Password is invalid. Gmail App Passwords are 16 characters (regenerate at https://myaccount.google.com/apppasswords with 2-Step Verification enabled, and make sure `GMAIL_ADDRESS` is that same account). Otherwise check VPN/firewall/ISP blocking of ports 465 and 587; the app retries 587 with STARTTLS automatically.
 - **Tesseract/Poppler error during OCR**: install the missing dependency and ensure it’s on PATH (or set `POPPLER_PATH`).
 - **No text extracted / poor extraction**: try `--force-ocr` (for scanned PDFs) and confirm Tesseract/Poppler are installed.
 - **Want to test safely before sending**: use dry-run (default) and `--interactive`; test with your own email address in `data/jobs.csv` before real outreach.

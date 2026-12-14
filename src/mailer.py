@@ -101,6 +101,22 @@ def _close(smtp: smtplib.SMTP) -> None:
             pass
 
 
+def _normalize_app_password(value: str) -> str:
+    """Gmail App Passwords are 16 characters, often displayed with spaces."""
+    return re.sub(r"\s+", "", value or "")
+
+
+def _credential_hint(login_failed: bool) -> str:
+    if not login_failed:
+        return ""
+    return (
+        " The server accepted the connection but closed it during login; this usually "
+        "means GMAIL_APP_PASSWORD is not a valid Gmail App Password. Regenerate one at "
+        "https://myaccount.google.com/apppasswords (2-Step Verification required) and "
+        "make sure GMAIL_ADDRESS is the same account."
+    )
+
+
 def check_gmail_login(
     *,
     sender_email: str,
@@ -112,6 +128,7 @@ def check_gmail_login(
     """Connect and log in to Gmail without sending anything."""
     if not sender_email:
         raise ValueError("Missing Gmail address (GMAIL_ADDRESS).")
+    app_password = _normalize_app_password(app_password)
     if not app_password:
         raise ValueError("Missing Gmail App Password (GMAIL_APP_PASSWORD).")
 
@@ -120,6 +137,7 @@ def check_gmail_login(
         attempts.append((smtp_host, SMTP_STARTTLS_PORT, False))
 
     errors: list[str] = []
+    login_failed = False
     for host, port, use_ssl in attempts:
         label = f"{host}:{port} ({'SSL' if use_ssl else 'STARTTLS'})"
         try:
@@ -137,15 +155,17 @@ def check_gmail_login(
             ) from exc
         except (smtplib.SMTPException, OSError) as exc:
             _close(smtp)
-            errors.append(f"{label}: {exc}")
+            login_failed = True
+            errors.append(f"{label} login: {exc}")
             continue
         _close(smtp)
         return
 
     raise MailError(
-        "Could not connect to Gmail SMTP. "
+        "Could not connect or log in to Gmail SMTP. "
         + " | ".join(errors)
         + " Check your network/VPN/firewall (ports 465 and 587) and your credentials."
+        + _credential_hint(login_failed)
     )
 
 
@@ -170,6 +190,7 @@ def send_email(
     """
     if not sender_email:
         raise ValueError("Missing sender email (GMAIL_ADDRESS).")
+    app_password = _normalize_app_password(app_password)
     if not app_password:
         raise ValueError("Missing Gmail app password (GMAIL_APP_PASSWORD).")
     if not recipient_email:
@@ -192,6 +213,7 @@ def send_email(
             attempts.append((smtp_host, SMTP_STARTTLS_PORT, False))
 
     errors: list[str] = []
+    login_failed = False
     for host, port, use_ssl in attempts:
         label = f"{host}:{port} ({'SSL' if use_ssl else 'STARTTLS'})"
         try:
@@ -210,7 +232,8 @@ def send_email(
             ) from exc
         except (smtplib.SMTPException, OSError) as exc:
             _close(smtp)
-            errors.append(f"{label}: {exc}")
+            login_failed = True
+            errors.append(f"{label} login: {exc}")
             continue
 
         try:
@@ -225,8 +248,9 @@ def send_email(
         return
 
     raise MailError(
-        "Could not connect to Gmail SMTP. "
+        "Could not connect or log in to Gmail SMTP. "
         + " | ".join(errors)
         + " Check your network/VPN/firewall (ports 465 and 587) and that "
         "GMAIL_ADDRESS / GMAIL_APP_PASSWORD are correct."
+        + _credential_hint(login_failed)
     )

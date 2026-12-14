@@ -93,6 +93,46 @@ class TestMailer(unittest.TestCase):
             starttls_mock.login.assert_called_once_with("me@example.com", "app-pass")
             starttls_mock.send_message.assert_called_once()
 
+    def test_send_email_normalizes_app_password_whitespace(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            resume_path = make_resume(tmp)
+            smtp_mock = mock.MagicMock()
+            with mock.patch("src.mailer.smtplib.SMTP_SSL", return_value=smtp_mock):
+                send_email(
+                    sender_email="me@example.com",
+                    app_password="abcd efgh ijkl mnop",
+                    applicant_name="Jane Doe",
+                    recipient_email="hr@example.com",
+                    subject="Subj",
+                    body="Body",
+                    resume_path=resume_path,
+                )
+            smtp_mock.login.assert_called_once_with("me@example.com", "abcdefghijklmnop")
+
+    def test_send_email_login_closed_hint(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            resume_path = make_resume(tmp)
+            smtp_mock = mock.MagicMock()
+            smtp_mock.login.side_effect = smtplib.SMTPServerDisconnected(
+                "Connection unexpectedly closed"
+            )
+            with mock.patch(
+                "src.mailer.smtplib.SMTP_SSL", return_value=smtp_mock
+            ), mock.patch("src.mailer.smtplib.SMTP", return_value=smtp_mock):
+                with self.assertRaises(MailError) as ctx:
+                    send_email(
+                        sender_email="me@example.com",
+                        app_password="short",
+                        applicant_name="Jane Doe",
+                        recipient_email="hr@example.com",
+                        subject="Subj",
+                        body="Body",
+                        resume_path=resume_path,
+                    )
+            message = str(ctx.exception)
+            self.assertIn("login", message)
+            self.assertIn("Regenerate", message)
+
     def test_send_email_authentication_error_is_actionable(self):
         with tempfile.TemporaryDirectory() as tmp:
             resume_path = make_resume(tmp)
