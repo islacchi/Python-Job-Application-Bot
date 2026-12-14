@@ -474,7 +474,14 @@ def test_settings_gmail_status_and_disconnect(qapp, context, tmp_path, monkeypat
 def test_history_clear_all(qapp, context, monkeypatch):
     from PySide6.QtWidgets import QMessageBox
 
+    from app import backups
     from src.db import log_application
+
+    monkeypatch.setattr(
+        backups,
+        "backup_connection",
+        lambda *args, **kwargs: None,
+    )
 
     for index in range(2):
         log_application(

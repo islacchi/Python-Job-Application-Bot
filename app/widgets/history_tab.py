@@ -30,7 +30,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from app import database, theme
+from app import backups, database, theme
 from app.context import AppContext
 from src.db import (
     application_status_counts,
@@ -578,6 +578,9 @@ class HistoryTab(QWidget):
         if answer != QMessageBox.StandardButton.Yes:
             return
         try:
+            backups.backup_connection(
+                self.context.applications(), "applications", force=True
+            )
             removed = clear_applications(self.context.applications())
         except Exception as exc:  # noqa: BLE001
             QMessageBox.critical(self, "Clear application history", str(exc))

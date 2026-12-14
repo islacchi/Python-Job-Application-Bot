@@ -8,7 +8,7 @@ import sys
 from PySide6.QtCore import QObject, Signal, Slot, qInstallMessageHandler
 from PySide6.QtWidgets import QApplication, QMessageBox
 
-from app import database, paths
+from app import backups, database, paths
 from app.context import AppContext
 from app.logging_setup import (
     StreamToLogger,
@@ -93,12 +93,18 @@ def main(argv: list[str] | None = None) -> int:
     install_exception_hooks(reporter.report)
 
     paths.ensure_app_data_dir()
+    history_backup = backups.backup_database_file(paths.history_db_path(), "history")
+    if history_backup:
+        get_logger("app").info("History backup: %s", history_backup)
     history = database.init_history_db(paths.history_db_path())
     recovered = database.recover_orphaned_runs(history)
     if recovered:
         get_logger("app").warning("Marked %d interrupted run(s) as failed", recovered)
     try:
         settings = AppSettings.load(history)
+        apps_backup = backups.backup_database_file(settings.db_path, "applications")
+        if apps_backup:
+            get_logger("app").info("Applications backup: %s", apps_backup)
         apply_theme(app, settings.theme)
         context = AppContext(settings, history)
         window = MainWindow(context)
