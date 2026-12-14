@@ -249,9 +249,14 @@ class HistoryTab(QWidget):
         for status in ("completed", "cancelled", "failed", "running"):
             self.run_status_filter.addItem(status, status)
         self.export_run_items_btn = QPushButton("Export run items…")
+        self.reuse_run_btn = QPushButton("Reuse settings")
+        self.reuse_run_btn.setToolTip(
+            "Load this run's resume, CSV, model and score into the Run tab"
+        )
         self.refresh_runs_btn = QPushButton("Refresh")
         toolbar.addWidget(self.run_status_filter)
         toolbar.addStretch(1)
+        toolbar.addWidget(self.reuse_run_btn)
         toolbar.addWidget(self.export_run_items_btn)
         toolbar.addWidget(self.refresh_runs_btn)
         layout.addLayout(toolbar)
@@ -324,6 +329,7 @@ class HistoryTab(QWidget):
         self._search_timer.timeout.connect(self._refresh_applications)
         self.export_apps_btn.clicked.connect(self._export_applications)
         self.export_run_items_btn.clicked.connect(self._export_run_items)
+        self.reuse_run_btn.clicked.connect(self._reuse_run_settings)
         self.copy_subject_btn.clicked.connect(
             lambda: QApplication.clipboard().setText(self.app_subject.text())
         )
@@ -580,6 +586,22 @@ class HistoryTab(QWidget):
         self._refresh_applications()
 
     # -- export -----------------------------------------------------------
+    def _reuse_run_settings(self) -> None:
+        run_id = self._selected_run_id()
+        if run_id is None:
+            QMessageBox.information(self, "Reuse settings", "Select a run first.")
+            return
+        run = database.get_run(self.context.history, int(run_id))
+        if run is None:
+            return
+        window = self.window()
+        run_tab = getattr(window, "run_tab", None)
+        tabs = getattr(window, "tabs", None)
+        if run_tab is None or tabs is None:
+            return
+        run_tab.apply_run_config(run)
+        tabs.setCurrentWidget(run_tab)
+
     def _export_applications(self) -> None:
         if not self._application_rows:
             QMessageBox.information(self, "Export", "There are no applications to export.")

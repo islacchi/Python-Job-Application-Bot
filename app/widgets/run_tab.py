@@ -313,6 +313,18 @@ class RunTab(QWidget):
         if checked:
             self.review_check.setChecked(True)
 
+    def apply_run_config(self, run: dict) -> None:
+        """Load a previous run's inputs into the form (for a retry)."""
+        if run.get("resume_path"):
+            self.resume_edit.setText(str(run["resume_path"]))
+        if run.get("csv_path"):
+            self.csv_edit.setText(str(run["csv_path"]))
+        if run.get("model"):
+            self.model_edit.setText(str(run["model"]))
+        if run.get("min_score") is not None:
+            self.score_spin.setValue(int(run["min_score"]))
+        self.status_label.setText(f"Loaded settings from run #{run.get('id')}.")
+
     def _browse(self, target: QLineEdit, file_filter: str) -> None:
         start = target.text().strip() or str(Path.home())
         path, _ = QFileDialog.getOpenFileName(self, "Select file", start, file_filter)

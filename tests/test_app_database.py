@@ -114,6 +114,25 @@ def test_list_runs_status_filter(conn):
     assert len(database.list_runs(conn)) == 2
 
 
+def test_recover_orphaned_runs(conn):
+    running = database.start_run(
+        conn, mode="dry_run", min_score=70, model="m", resume_path="r", csv_path="c"
+    )
+    done = database.start_run(
+        conn, mode="send", min_score=50, model="m", resume_path="r2", csv_path="c2"
+    )
+    database.finish_run(conn, done, status="completed")
+
+    assert database.recover_orphaned_runs(conn) == 1
+    recovered = database.get_run(conn, running)
+    assert recovered["status"] == "failed"
+    assert recovered["finished_at"]
+    assert "Interrupted" in recovered["error"]
+    assert database.get_run(conn, done)["status"] == "completed"
+    # Idempotent once nothing is running.
+    assert database.recover_orphaned_runs(conn) == 0
+
+
 def test_app_settings_defaults_and_roundtrip(conn, monkeypatch, tmp_path):
     monkeypatch.setenv("JOB_APPLY_BOT_PORTABLE", "0")
     monkeypatch.setenv("APPDATA", str(tmp_path))

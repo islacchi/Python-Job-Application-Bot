@@ -261,3 +261,22 @@ def run_counts(conn: sqlite3.Connection) -> dict[str, int]:
         """
     ).fetchone()
     return {"runs": int(row["runs"]), "items": int(row["items"])}
+
+
+def recover_orphaned_runs(conn: sqlite3.Connection) -> int:
+    """Mark runs left in 'running' by a previous process as failed.
+
+    Call this once at startup, before any new run can start.
+    """
+    cursor = conn.execute(
+        """
+        UPDATE runs
+        SET status = 'failed',
+            finished_at = ?,
+            error = COALESCE(error, 'Interrupted: the app was closed or crashed during this run.')
+        WHERE status = 'running'
+        """,
+        (_utc_now_iso(),),
+    )
+    conn.commit()
+    return max(0, int(cursor.rowcount))

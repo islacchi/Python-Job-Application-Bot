@@ -404,6 +404,29 @@ def test_history_layout_has_details_group(qapp, context):
     window.close()
 
 
+def test_history_reuse_run_settings(qapp, context):
+    run_id = database.start_run(
+        context.history,
+        mode="dry_run",
+        min_score=42,
+        model="gemini-test",
+        resume_path="C:/docs/cv.pdf",
+        csv_path="C:/docs/jobs.csv",
+    )
+    database.finish_run(context.history, run_id, status="completed")
+
+    window = MainWindow(context)
+    history = window.history_tab
+    history.runs_table.selectRow(0)
+    history._reuse_run_settings()
+    assert window.run_tab.resume_edit.text() == "C:/docs/cv.pdf"
+    assert window.run_tab.csv_edit.text() == "C:/docs/jobs.csv"
+    assert window.run_tab.model_edit.text() == "gemini-test"
+    assert window.run_tab.score_spin.value() == 42
+    assert window.tabs.currentWidget() is window.run_tab
+    window.close()
+
+
 def test_run_tab_effective_delivery(qapp, context, tmp_path, monkeypatch):
     from app import paths
 

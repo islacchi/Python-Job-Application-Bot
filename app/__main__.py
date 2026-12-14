@@ -94,6 +94,9 @@ def main(argv: list[str] | None = None) -> int:
 
     paths.ensure_app_data_dir()
     history = database.init_history_db(paths.history_db_path())
+    recovered = database.recover_orphaned_runs(history)
+    if recovered:
+        get_logger("app").warning("Marked %d interrupted run(s) as failed", recovered)
     try:
         settings = AppSettings.load(history)
         apply_theme(app, settings.theme)
