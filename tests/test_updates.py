@@ -69,6 +69,17 @@ def test_network_error_returns_none(monkeypatch):
     assert updates.check_for_update("https://example.test/manifest.json") is None
 
 
+def test_strict_mode_raises(monkeypatch):
+    import pytest
+
+    def fail(request, timeout):
+        raise urllib.error.URLError("offline")
+
+    monkeypatch.setattr(updates.urllib.request, "urlopen", fail)
+    with pytest.raises(RuntimeError, match="offline"):
+        updates.check_for_update("https://example.test/manifest.json", strict=True)
+
+
 def test_update_url_default_and_override(monkeypatch):
     monkeypatch.delenv(updates.UPDATE_URL_ENV, raising=False)
     assert updates.update_url() == updates.DEFAULT_UPDATE_URL

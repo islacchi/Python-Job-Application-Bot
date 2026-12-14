@@ -73,6 +73,7 @@ class MainWindow(QMainWindow):
         self.refresh_follow_ups()
         self.context.runFinished.connect(self.refresh_follow_ups)
         self.context.settingChanged.connect(self._on_context_setting_changed)
+        self._update_worker: TaskWorker | None = None
         self.check_for_updates()
 
         self.scheduler = RunScheduler(
@@ -230,19 +231,38 @@ class MainWindow(QMainWindow):
 
     # -- updates ----------------------------------------------------------
     def check_for_updates(self, manual: bool = False) -> None:
+        if self._update_worker is not None:
+            if manual:
+                self.statusBar().showMessage("An update check is already running…", 3000)
+            return
         url = updates.update_url()
         if not url:
             if manual:
                 QMessageBox.information(
                     self,
                     "Updates",
-                    "No update URL is configured.\n"
-                    f"Set {updates.UPDATE_URL_ENV} to enable update checks.",
+                    "Update checks are disabled.\n"
+                    f"Set {updates.UPDATE_URL_ENV} to a manifest URL to enable them.",
                 )
             return
-        worker = TaskWorker(updates.check_for_update, url)
+        if manual:
+            self.statusBar().showMessage("Checking for updates…")
+        worker = TaskWorker(updates.check_for_update, url, strict=manual)
         worker.signals.result.connect(lambda info: self._on_update_result(info, manual))
+        worker.signals.error.connect(lambda message: self._on_update_error(message, manual))
+        worker.signals.finished.connect(self._on_update_finished)
+        # Keep a reference until finished so queued signals are delivered.
+        self._update_worker = worker
         QThreadPool.globalInstance().start(worker)
+
+    def _on_update_finished(self) -> None:
+        self._update_worker = None
+
+    def _on_update_error(self, message: str, manual: bool) -> None:
+        if manual:
+            QMessageBox.warning(self, "Updates", message)
+        else:
+            self.statusBar().showMessage("Update check failed.", 5000)
 
     def _on_update_result(self, info, manual: bool) -> None:
         if info is None:

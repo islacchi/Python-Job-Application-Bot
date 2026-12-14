@@ -70,6 +70,33 @@ def test_manual_update_check_without_url(qapp, context, monkeypatch):
     window.close()
 
 
+def test_update_check_is_single_flight(qapp, context, monkeypatch):
+    from PySide6.QtCore import QThreadPool
+
+    window = MainWindow(context)
+    window._update_worker = object()
+    starts = []
+    monkeypatch.setattr(QThreadPool, "start", lambda pool, worker: starts.append(worker))
+    window.check_for_updates(manual=True)
+    assert starts == []
+    assert "already running" in window.statusBar().currentMessage()
+    window.close()
+
+
+def test_update_error_and_finish(qapp, context, monkeypatch):
+    from PySide6.QtWidgets import QMessageBox
+
+    shown = []
+    monkeypatch.setattr(QMessageBox, "warning", lambda *args, **kwargs: shown.append(args))
+    window = MainWindow(context)
+    window._on_update_error("boom", manual=True)
+    assert shown
+    window._update_worker = object()
+    window._on_update_finished()
+    assert window._update_worker is None
+    window.close()
+
+
 def test_window_geometry_persisted(qapp, context):
     window = MainWindow(context)
     window.resize(900, 640)

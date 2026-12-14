@@ -64,11 +64,14 @@ def _from_payload(payload: dict) -> UpdateInfo:
     )
 
 
-def check_for_update(url: str | None = None, timeout: int = 10) -> UpdateInfo | None:
+def check_for_update(
+    url: str | None = None, timeout: int = 10, strict: bool = False
+) -> UpdateInfo | None:
     """Return update details when a newer version exists, else None.
 
     Network/configuration problems are treated as "no update" so an offline
-    machine never sees an error dialog.
+    machine never sees an error dialog. With ``strict=True`` they raise
+    instead (used by the manual "Check for updates" action).
     """
     target = url or update_url()
     if not target:
@@ -79,7 +82,9 @@ def check_for_update(url: str | None = None, timeout: int = 10) -> UpdateInfo | 
     try:
         with urllib.request.urlopen(request, timeout=timeout) as response:  # noqa: S310
             payload = json.loads(response.read().decode("utf-8"))
-    except Exception:  # noqa: BLE001 - offline/invalid manifest means no update
+    except Exception as exc:  # noqa: BLE001 - offline/invalid manifest means no update
+        if strict:
+            raise RuntimeError(f"Could not check for updates: {exc}") from exc
         return None
     if not isinstance(payload, dict):
         return None
