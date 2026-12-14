@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import csv
+import json
 import os
 from datetime import datetime
 from pathlib import Path
@@ -127,6 +128,7 @@ class HistoryTab(QWidget):
         self._application_rows: list[dict[str, Any]] = []
         self._run_rows: list[dict[str, Any]] = []
         self._run_item_rows: list[dict[str, Any]] = []
+        self._scheduled_rows: list[dict[str, Any]] = []
         self._search_timer = QTimer(self)
         self._search_timer.setSingleShot(True)
         self._search_timer.setInterval(250)
@@ -143,6 +145,7 @@ class HistoryTab(QWidget):
         self.inner = QTabWidget()
         self.inner.addTab(self._build_applications_page(), "Applications")
         self.inner.addTab(self._build_runs_page(), "Runs")
+        self.inner.addTab(self._build_scheduled_page(), "Scheduled")
         layout.addWidget(self.inner)
 
         self.status_label = QLabel("")
@@ -377,6 +380,37 @@ class HistoryTab(QWidget):
         layout.addWidget(splitter, 1)
         return page
 
+    def _build_scheduled_page(self) -> QWidget:
+        page = QWidget()
+        layout = QVBoxLayout(page)
+        layout.setContentsMargins(12, 12, 12, 12)
+        layout.setSpacing(10)
+
+        toolbar = QHBoxLayout()
+        toolbar.setSpacing(8)
+        toolbar.addWidget(QLabel("Scheduled runs start automatically while the app is open."))
+        toolbar.addStretch(1)
+        self.cancel_schedule_btn = QPushButton("Cancel selected")
+        self.cancel_schedule_btn.setProperty("danger", True)
+        self.refresh_schedules_btn = QPushButton("Refresh")
+        toolbar.addWidget(self.cancel_schedule_btn)
+        toolbar.addWidget(self.refresh_schedules_btn)
+        layout.addLayout(toolbar)
+
+        self.scheduled_table = make_table(["When", "Mode", "Send", "Status", "Created"])
+        set_column_modes(
+            self.scheduled_table,
+            {
+                0: QHeaderView.ResizeMode.ResizeToContents,
+                1: QHeaderView.ResizeMode.ResizeToContents,
+                2: QHeaderView.ResizeMode.ResizeToContents,
+                3: QHeaderView.ResizeMode.ResizeToContents,
+                4: QHeaderView.ResizeMode.Stretch,
+            },
+        )
+        layout.addWidget(self.scheduled_table, 1)
+        return page
+
     def _connect(self) -> None:
         self.refresh_apps_btn.clicked.connect(self._refresh_applications)
         self.refresh_runs_btn.clicked.connect(self._refresh_runs)
@@ -392,6 +426,8 @@ class HistoryTab(QWidget):
         self.check_replies_btn.clicked.connect(self._check_replies)
         self.export_run_items_btn.clicked.connect(self._export_run_items)
         self.reuse_run_btn.clicked.connect(self._reuse_run_settings)
+        self.refresh_schedules_btn.clicked.connect(self._refresh_scheduled)
+        self.cancel_schedule_btn.clicked.connect(self._cancel_schedule)
         self.copy_subject_btn.clicked.connect(
             lambda: QApplication.clipboard().setText(self.app_subject.text())
         )
@@ -418,6 +454,10 @@ class HistoryTab(QWidget):
     def refresh(self) -> None:
         self._refresh_applications()
         self._refresh_runs()
+        self._refresh_scheduled()
+
+    def refresh_schedules(self) -> None:
+        self._refresh_scheduled()
 
     def _refresh_applications(self) -> None:
         previous_id = self._selected_application_id()
@@ -520,6 +560,58 @@ class HistoryTab(QWidget):
                 if row.get("id") == previous_id:
                     self.runs_table.selectRow(index)
                     break
+
+    def _refresh_scheduled(self) -> None:
+        try:
+            rows = database.list_scheduled_runs(self.context.history)
+        except Exception as exc:  # noqa: BLE001
+            self._scheduled_rows = []
+            self.scheduled_table.setRowCount(0)
+            self.status_label.setText(f"Could not read scheduled runs: {exc}")
+            return
+        self._scheduled_rows = rows
+        self.scheduled_table.setUpdatesEnabled(False)
+        try:
+            self.scheduled_table.setRowCount(len(rows))
+            for index, row in enumerate(rows):
+                try:
+                    options = json.loads(row.get("options_json") or "{}")
+                except (TypeError, ValueError):
+                    options = {}
+                send = bool(options.get("send")) if isinstance(options, dict) else False
+                set_row(
+                    self.scheduled_table,
+                    index,
+                    [
+                        format_timestamp(row.get("run_at")),
+                        "send" if send else "dry-run",
+                        "yes" if send else "no",
+                        row.get("status"),
+                        format_timestamp(row.get("created_at")),
+                    ],
+                    status=str(row.get("status", "")),
+                )
+        finally:
+            self.scheduled_table.setUpdatesEnabled(True)
+
+    def _cancel_schedule(self) -> None:
+        index = self._selected_table_row(self.scheduled_table)
+        if index < 0 or index >= len(self._scheduled_rows):
+            QMessageBox.information(self, "Schedule", "Select a scheduled run first.")
+            return
+        row = self._scheduled_rows[index]
+        if row.get("status") != "pending":
+            QMessageBox.information(self, "Schedule", "Only pending schedules can be cancelled.")
+            return
+        answer = QMessageBox.question(
+            self,
+            "Cancel schedule",
+            f"Cancel the run scheduled for {format_timestamp(row.get('run_at'))}?",
+        )
+        if answer != QMessageBox.StandardButton.Yes:
+            return
+        database.cancel_scheduled_run(self.context.history, int(row["id"]))
+        self._refresh_scheduled()
 
     # -- selection helpers ------------------------------------------------
     @staticmethod

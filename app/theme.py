@@ -91,6 +91,9 @@ def status_color(status: str, palette_name: str | None = None) -> str:
         "failed": p.danger,
         "cancelled": p.warning,
         "quit": p.warning,
+        "pending": p.accent,
+        "started": p.success,
+        "missed": p.warning,
     }.get(status, p.text)
 
 

@@ -373,6 +373,53 @@ def test_history_export_csv(qapp, context, tmp_path):
     window.close()
 
 
+def test_run_tab_apply_options(qapp, context):
+    from src.batch import RunOptions
+
+    window = MainWindow(context)
+    options = RunOptions(
+        resume_path="C:/a.pdf",
+        csv_path="C:/b.csv",
+        db_path="x",
+        min_score=42,
+        send=False,
+        cover_tone="friendly",
+        cover_length="short",
+        evaluate_workers=3,
+        send_delay=7,
+        max_sends_per_day=9,
+    )
+    window.run_tab.apply_options(options)
+    tab = window.run_tab
+    assert tab.resume_edit.text() == "C:/a.pdf"
+    assert tab.csv_edit.text() == "C:/b.csv"
+    assert tab.score_spin.value() == 42
+    assert tab.tone_combo.currentData() == "friendly"
+    assert tab.length_combo.currentData() == "short"
+    assert tab.workers_spin.value() == 3
+    assert tab.delay_spin.value() == 7
+    assert tab.cap_spin.value() == 9
+    window.close()
+
+
+def test_history_scheduled_page(qapp, context, monkeypatch):
+    from PySide6.QtWidgets import QMessageBox
+
+    database.schedule_run(
+        context.history, "2099-01-01T00:00:00+00:00", '{"send": false}'
+    )
+    window = MainWindow(context)
+    history = window.history_tab
+    assert history.scheduled_table.rowCount() == 1
+    history.scheduled_table.selectRow(0)
+    monkeypatch.setattr(
+        QMessageBox, "question", lambda *args, **kwargs: QMessageBox.StandardButton.Yes
+    )
+    history._cancel_schedule()
+    assert database.list_scheduled_runs(context.history)[0]["status"] == "cancelled"
+    window.close()
+
+
 def test_history_filters(qapp, context):
     from src.db import log_application
 

@@ -6,7 +6,7 @@ import html
 import os
 from pathlib import Path
 
-from PySide6.QtCore import QElapsedTimer, Qt, QThreadPool, QTimer
+from PySide6.QtCore import QElapsedTimer, Qt, QThreadPool, QTimer, Signal
 from PySide6.QtGui import QColor, QTextCursor
 from PySide6.QtWidgets import (
     QAbstractItemView,
@@ -63,6 +63,8 @@ class StatCard(QFrame):
 
 
 class RunTab(QWidget):
+    scheduleRequested = Signal(object)
+
     def __init__(self, context: AppContext, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self.context = context
@@ -180,8 +182,11 @@ class RunTab(QWidget):
         self.stop_btn.setProperty("danger", True)
         self.stop_btn.setToolTip("Stop after the current job (Ctrl+.)")
         self.stop_btn.setEnabled(False)
+        self.schedule_btn = QPushButton("Schedule…")
+        self.schedule_btn.setToolTip("Queue this run for a later time")
         actions.addWidget(self.start_btn)
         actions.addWidget(self.stop_btn)
+        actions.addWidget(self.schedule_btn)
         actions.addStretch(1)
         self.elapsed_label = QLabel("00:00")
         self.elapsed_label.setProperty("muted", True)
@@ -297,6 +302,7 @@ class RunTab(QWidget):
         self.send_check.toggled.connect(self._on_send_toggled)
         self.start_btn.clicked.connect(self.start_run)
         self.stop_btn.clicked.connect(self.stop_run)
+        self.schedule_btn.clicked.connect(self._schedule_clicked)
         self.clear_btn.clicked.connect(self.log_view.clear)
         self.copy_log_btn.clicked.connect(self._copy_log)
         self.save_log_btn.clicked.connect(self._save_log)
@@ -430,6 +436,7 @@ class RunTab(QWidget):
     def _set_running(self, running: bool) -> None:
         self.start_btn.setEnabled(not running)
         self.stop_btn.setEnabled(running)
+        self.schedule_btn.setEnabled(not running)
         for widget in (
             self.resume_edit,
             self.resume_browse,
@@ -460,22 +467,22 @@ class RunTab(QWidget):
         self.skipped_stat.set_value(skipped)
 
     # -- actions ----------------------------------------------------------
-    def start_run(self) -> None:
+    def _collect_options(self) -> RunOptions | None:
         resume = self.resume_edit.text().strip()
         csv_path = self.csv_edit.text().strip()
         if not resume or not Path(resume).exists():
             QMessageBox.warning(self, "Run", f"Resume PDF not found:\n{resume or '(empty)'}")
-            return
+            return None
         if not csv_path or not Path(csv_path).exists():
             QMessageBox.warning(self, "Run", f"Jobs CSV not found:\n{csv_path or '(empty)'}")
-            return
+            return None
         if not (os.environ.get("GEMINI_API_KEY") or "").strip():
             QMessageBox.warning(
                 self,
                 "Run",
                 "GEMINI_API_KEY is missing. Add it to .env or the environment before running.",
             )
-            return
+            return None
 
         send = self.send_check.isChecked()
         delivery = self._effective_delivery()
@@ -488,14 +495,14 @@ class RunTab(QWidget):
                     "Gmail API is not connected. Open Settings → Gmail API and "
                     "click Connect Gmail.",
                 )
-                return
+                return None
             if not (os.environ.get("GMAIL_ADDRESS") or "").strip():
                 QMessageBox.warning(
                     self,
                     "Run",
                     "Set the Gmail address in Settings (it is used as the From header).",
                 )
-                return
+                return None
         elif send and not (
             (os.environ.get("GMAIL_ADDRESS") or "").strip()
             and (os.environ.get("GMAIL_APP_PASSWORD") or "").strip()
@@ -506,9 +513,8 @@ class RunTab(QWidget):
                 "SMTP sending requires GMAIL_ADDRESS and GMAIL_APP_PASSWORD in .env. "
                 "Alternatively connect the Gmail API in Settings.",
             )
-            return
+            return None
 
-        self._send_mode = send
         model = self.model_edit.text().strip()
         score = int(self.score_spin.value())
         self.context.update_setting("resume_path", resume)
@@ -516,7 +522,7 @@ class RunTab(QWidget):
         self.context.update_setting("model", model)
         self.context.update_setting("min_score", score)
 
-        options = RunOptions(
+        return RunOptions(
             resume_path=resume,
             csv_path=csv_path,
             db_path=self.context.settings.db_path,
@@ -533,13 +539,55 @@ class RunTab(QWidget):
             cover_tone=self.tone_combo.currentData(),
             cover_length=self.length_combo.currentData(),
         )
+
+    def start_run(self) -> None:
+        options = self._collect_options()
+        if options is not None:
+            self._launch(options)
+
+    def is_running(self) -> bool:
+        return self._worker is not None
+
+    def start_from_options(self, options: RunOptions) -> None:
+        """Apply a saved/scheduled configuration and start it."""
+        self.apply_options(options)
+        self.start_run()
+
+    def apply_options(self, options: RunOptions) -> None:
+        self.resume_edit.setText(options.resume_path)
+        self.csv_edit.setText(options.csv_path)
+        self.model_edit.setText(options.model or "")
+        self.score_spin.setValue(int(options.min_score))
+        self.send_check.setChecked(bool(options.send))
+        self.review_check.setChecked(bool(options.interactive))
+        self.force_ocr_check.setChecked(bool(options.force_ocr))
+        delivery_index = self.delivery_combo.findData(options.delivery)
+        if delivery_index >= 0:
+            self.delivery_combo.setCurrentIndex(delivery_index)
+        self.delay_spin.setValue(int(options.send_delay))
+        self.cap_spin.setValue(int(options.max_sends_per_day))
+        self.workers_spin.setValue(int(options.evaluate_workers))
+        tone_index = self.tone_combo.findData(options.cover_tone)
+        if tone_index >= 0:
+            self.tone_combo.setCurrentIndex(tone_index)
+        length_index = self.length_combo.findData(options.cover_length)
+        if length_index >= 0:
+            self.length_combo.setCurrentIndex(length_index)
+
+    def _schedule_clicked(self) -> None:
+        options = self._collect_options()
+        if options is not None:
+            self.scheduleRequested.emit(options)
+
+    def _launch(self, options: RunOptions) -> None:
+        self._send_mode = options.send
         self._run_id = database.start_run(
             self.context.history,
-            mode="send" if send else "dry_run",
-            min_score=score,
-            model=model,
-            resume_path=resume,
-            csv_path=csv_path,
+            mode="send" if options.send else "dry_run",
+            min_score=options.min_score,
+            model=options.model or "",
+            resume_path=options.resume_path,
+            csv_path=options.csv_path,
         )
 
         worker = BatchWorker(options)
@@ -560,8 +608,8 @@ class RunTab(QWidget):
         self.progress_label.setText("")
         self.status_label.setText("Running…")
         self._append_log(
-            f"Starting {'send' if send else 'dry-run'} batch "
-            f"(min score {score}, review={options.interactive}).",
+            f"Starting {'send' if options.send else 'dry-run'} batch "
+            f"(min score {options.min_score}, review={options.interactive}).",
             "info",
         )
         self._elapsed.start()

@@ -4,18 +4,20 @@ from __future__ import annotations
 
 import html
 
-from PySide6.QtCore import QThreadPool
+from PySide6.QtCore import QThreadPool, QTimer
 from PySide6.QtGui import QAction, QCloseEvent, QIcon, QKeySequence
 from PySide6.QtWidgets import QLabel, QMainWindow, QMessageBox, QTabWidget
 
 from app import database, paths, updates
 from app.context import AppContext
+from app.scheduler import RunScheduler
 from app.validation import Issue, validate_config
 from app.version import APP_NAME, __version__
 from app.widgets.history_tab import HistoryTab
 from app.widgets.jobs_tab import JobsTab
 from app.widgets.resume_tab import ResumeTab
 from app.widgets.run_tab import RunTab
+from app.widgets.schedule_dialog import ScheduleDialog
 from app.widgets.settings_tab import SettingsTab
 from app.workers import TaskWorker
 from src.db import count_follow_ups_due
@@ -72,6 +74,40 @@ class MainWindow(QMainWindow):
         self.context.runFinished.connect(self.refresh_follow_ups)
         self.context.settingChanged.connect(self._on_context_setting_changed)
         self.check_for_updates()
+
+        self.scheduler = RunScheduler(
+            self.context.history,
+            can_start=lambda: not self.run_tab.is_running(),
+            start=self.run_tab.start_from_options,
+            parent=self,
+        )
+        self.run_tab.scheduleRequested.connect(self._schedule_run)
+        self.scheduler.changed.connect(self.history_tab.refresh_schedules)
+        self.scheduler.started.connect(self._on_scheduled_started)
+        self.scheduler.missed.connect(self._on_scheduled_missed)
+        QTimer.singleShot(1500, self.scheduler.check)
+
+    def _schedule_run(self, options) -> None:
+        dialog = ScheduleDialog(self)
+        if not dialog.exec():
+            return
+        run_at = dialog.selected_datetime()
+        self.scheduler.schedule(options, run_at)
+        self.history_tab.refresh_schedules()
+        self.statusBar().showMessage(
+            f"Run scheduled for {run_at:%Y-%m-%d %H:%M}.", 10000
+        )
+
+    def _on_scheduled_started(self, row) -> None:
+        self.statusBar().showMessage("Scheduled run started.", 10000)
+        self.history_tab.refresh_schedules()
+
+    def _on_scheduled_missed(self, row) -> None:
+        error = row.get("error") if isinstance(row, dict) else None
+        self.statusBar().showMessage(
+            "A scheduled run was missed" + (f": {error}" if error else "."), 15000
+        )
+        self.history_tab.refresh_schedules()
 
     def _on_context_setting_changed(self, name: str) -> None:
         if name == "db_path":
@@ -258,6 +294,7 @@ class MainWindow(QMainWindow):
                 pass
 
     def closeEvent(self, event: QCloseEvent) -> None:  # noqa: N802 - Qt API
+        self.scheduler.stop()
         database.save_window_state(
             self.context.history, GEOMETRY_KEY, bytes(self.saveGeometry().data())
         )

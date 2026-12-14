@@ -17,7 +17,7 @@ from typing import Any
 
 from src.migrations import apply_migrations
 
-HISTORY_SCHEMA_VERSION = 2
+HISTORY_SCHEMA_VERSION = 3
 
 SCHEMA_STATEMENTS = [
     """
@@ -93,6 +93,28 @@ def _migration_2_resume_profiles(conn: sqlite3.Connection) -> None:
 
 
 HISTORY_MIGRATIONS.append(_migration_2_resume_profiles)
+
+
+def _migration_3_scheduled_runs(conn: sqlite3.Connection) -> None:
+    conn.execute(
+        """
+        CREATE TABLE IF NOT EXISTS scheduled_runs (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            run_at TEXT NOT NULL,
+            options_json TEXT NOT NULL,
+            status TEXT NOT NULL DEFAULT 'pending',
+            created_at TEXT NOT NULL,
+            started_at TEXT
+        )
+        """
+    )
+    conn.execute(
+        "CREATE INDEX IF NOT EXISTS idx_scheduled_runs_status"
+        " ON scheduled_runs(status, run_at)"
+    )
+
+
+HISTORY_MIGRATIONS.append(_migration_3_scheduled_runs)
 
 
 def _utc_now_iso() -> str:
@@ -327,6 +349,69 @@ def save_resume_profile(conn: sqlite3.Connection, name: str, path: str) -> int:
 def delete_resume_profile(conn: sqlite3.Connection, profile_id: int) -> None:
     conn.execute("DELETE FROM resume_profiles WHERE id = ?", (profile_id,))
     conn.commit()
+
+
+# ---------------------------------------------------------------------------
+# Scheduled runs
+# ---------------------------------------------------------------------------
+
+SCHEDULE_STATUSES = ("pending", "started", "cancelled", "missed", "failed")
+
+
+def schedule_run(conn: sqlite3.Connection, run_at: str, options_json: str) -> int:
+    """Store a pending scheduled run (``run_at`` is a UTC ISO timestamp)."""
+    cur = conn.execute(
+        "INSERT INTO scheduled_runs (run_at, options_json, status, created_at)"
+        " VALUES (?, ?, 'pending', ?)",
+        (run_at, options_json, _utc_now_iso()),
+    )
+    conn.commit()
+    return _last_rowid(cur)
+
+
+def list_scheduled_runs(
+    conn: sqlite3.Connection, status: str | None = None, limit: int = 100
+) -> list[dict[str, Any]]:
+    query = "SELECT * FROM scheduled_runs"
+    params: list[Any] = []
+    if status:
+        query += " WHERE status = ?"
+        params.append(status)
+    query += " ORDER BY run_at LIMIT ?"
+    params.append(limit)
+    return [dict(row) for row in conn.execute(query, params).fetchall()]
+
+
+def due_scheduled_runs(conn: sqlite3.Connection, now_iso: str) -> list[dict[str, Any]]:
+    rows = conn.execute(
+        "SELECT * FROM scheduled_runs WHERE status = 'pending' AND run_at <= ?"
+        " ORDER BY run_at",
+        (now_iso,),
+    ).fetchall()
+    return [dict(row) for row in rows]
+
+
+def mark_scheduled_run(
+    conn: sqlite3.Connection, schedule_id: int, status: str, started_at: str | None = None
+) -> None:
+    if status not in SCHEDULE_STATUSES:
+        raise ValueError(f"Invalid schedule status: {status}")
+    conn.execute(
+        "UPDATE scheduled_runs SET status = ?, started_at = COALESCE(?, started_at)"
+        " WHERE id = ?",
+        (status, started_at, schedule_id),
+    )
+    conn.commit()
+
+
+def cancel_scheduled_run(conn: sqlite3.Connection, schedule_id: int) -> bool:
+    """Cancel a pending schedule. Returns True when one was cancelled."""
+    cursor = conn.execute(
+        "UPDATE scheduled_runs SET status = 'cancelled' WHERE id = ? AND status = 'pending'",
+        (schedule_id,),
+    )
+    conn.commit()
+    return cursor.rowcount > 0
 
 
 def recover_orphaned_runs(conn: sqlite3.Connection) -> int:
