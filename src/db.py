@@ -123,22 +123,36 @@ def log_application(
     status: str,
     applied_at: Optional[str] = None,
 ) -> int:
-    """Log an application record. Returns the inserted row id.
+    """Log an application record and return its row id.
+
+    Each recipient has a single row: retries update the existing record
+    instead of failing with a UNIQUE constraint error. A record that is
+    already ``sent`` is never downgraded.
 
     Status should be one of: 'dry_run', 'sent', 'skipped'.
     """
     if status not in {"dry_run", "sent", "skipped"}:
         raise ValueError(f"Invalid status: {status}")
     ts = applied_at or _utc_now_iso()
-    cur = conn.execute(
+    recipient = recipient_email.strip().lower()
+    conn.execute(
         """
         INSERT INTO applications (company, role, recipient_email, fit_score, subject, body, status, applied_at)
         VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT(recipient_email) DO UPDATE SET
+            company = excluded.company,
+            role = excluded.role,
+            fit_score = excluded.fit_score,
+            subject = excluded.subject,
+            body = excluded.body,
+            status = excluded.status,
+            applied_at = excluded.applied_at
+        WHERE applications.status != 'sent'
         """,
         (
             company,
             role,
-            recipient_email.strip().lower(),
+            recipient,
             fit_score,
             subject,
             body,
@@ -147,7 +161,20 @@ def log_application(
         ),
     )
     conn.commit()
-    return int(cur.lastrowid)
+    row = conn.execute(
+        "SELECT id FROM applications WHERE recipient_email = ?", (recipient,)
+    ).fetchone()
+    return int(row["id"])
+
+
+def update_application_status(
+    conn: sqlite3.Connection, application_id: int, status: str
+) -> None:
+    """Change the status of an existing application record."""
+    if status not in {"dry_run", "sent", "skipped"}:
+        raise ValueError(f"Invalid status: {status}")
+    conn.execute("UPDATE applications SET status = ? WHERE id = ?", (status, application_id))
+    conn.commit()
 
 
 def list_applications(

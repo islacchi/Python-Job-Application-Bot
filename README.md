@@ -258,7 +258,7 @@ The desktop app wraps the same pipeline in a native Qt UI:
 - **Resume**: pick (or drag in) a resume PDF, optionally force OCR, extract and preview the text in the background.
 - **Jobs**: load the CSV into a sortable, filterable table (or drag the file onto the tab), edit cells inline, open long descriptions in a dedicated editor, duplicate/remove rows, and save back with validation (required fields + duplicate HR emails).
 - **Run**: choose model and minimum score, run in dry-run or send mode, optionally review every draft (with editable subject/body) before it is sent. Runs happen in a background thread with stat cards, a live job-results table, elapsed timer, progress bar, and a capped log you can copy or save.
-- **History**: debounced search, status filters, all-time totals, copyable drafts, and CSV export for both applications and run items.
+- **History**: debounced search, status filters, all-time totals, copyable drafts, “mark as sent” recovery, and CSV export for both applications and run items.
 - **Settings**: paths, model/score defaults, Gmail/Gemini credentials, a Gmail login test, and environment info.
 
 Common shortcuts: `Ctrl+O` open jobs CSV, `Ctrl+S` save jobs CSV, `Ctrl+R` start run, `Ctrl+.` stop run, `Ctrl+1…5` switch tabs.
@@ -322,6 +322,7 @@ The CLI auto-creates `data/applications.db` (the desktop app uses the path confi
 
 Behavior:
 - If a `recipient_email` was already marked as `sent`, the job is skipped.
+- Re-processing a recipient updates its existing record instead of failing on the UNIQUE constraint; a `sent` record is never downgraded.
 - Resume extraction is cached by SHA-256 hash of the PDF file. If the PDF changes, a new hash is computed and extraction runs again.
 - `--force-ocr` bypasses the cache and forces OCR.
 

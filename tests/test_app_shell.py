@@ -314,6 +314,34 @@ def test_history_filters(qapp, context):
     window.close()
 
 
+def test_history_mark_as_sent(qapp, context, monkeypatch):
+    from PySide6.QtWidgets import QMessageBox
+
+    from src.db import log_application
+
+    log_application(
+        context.applications(),
+        company="Acme",
+        role="Dev",
+        recipient_email="hr@acme.test",
+        fit_score=80,
+        subject="Subject",
+        body="Body",
+        status="dry_run",
+    )
+    window = MainWindow(context)
+    history = window.history_tab
+    history.apps_table.selectRow(0)
+    monkeypatch.setattr(
+        QMessageBox,
+        "question",
+        lambda *args, **kwargs: QMessageBox.StandardButton.Yes,
+    )
+    history._mark_selected_sent()
+    assert history._application_rows[0]["status"] == "sent"
+    window.close()
+
+
 def test_draft_dialog_approve_uses_edits(qapp):
     job = {"company": "Acme", "role": "Dev", "hr_email": "hr@acme.test", "job_description": ""}
     result = {

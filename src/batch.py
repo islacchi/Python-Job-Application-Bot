@@ -239,16 +239,24 @@ def run_batch(
                 break
             if action == "skip":
                 _notify(callbacks, "log", f"[skip] Skipped by user: {label}")
-                log_application(
-                    conn,
-                    company=company,
-                    role=role,
-                    recipient_email=recipient,
-                    fit_score=score,
-                    subject=result["subject"],
-                    body=result["body"],
-                    status="skipped",
-                )
+                try:
+                    log_application(
+                        conn,
+                        company=company,
+                        role=role,
+                        recipient_email=recipient,
+                        fit_score=score,
+                        subject=result["subject"],
+                        body=result["body"],
+                        status="skipped",
+                    )
+                except Exception as exc:  # noqa: BLE001 - logging must not abort the batch
+                    _notify(
+                        callbacks,
+                        "log",
+                        f"[warning] Could not log skipped job {label}: {exc}",
+                        "warning",
+                    )
                 summary.skipped += 1
                 _notify(callbacks, "outcome", JobOutcome(job=job, status="skipped", result=result))
                 continue
@@ -270,6 +278,22 @@ def run_batch(
                         body=result["body"],
                         resume_path=options.resume_path,
                     )
+                except Exception as exc:  # noqa: BLE001
+                    message = f"Failed to send to {recipient}: {exc}"
+                    _notify(callbacks, "log", f"[error] {message}", "error")
+                    summary.skipped += 1
+                    _notify(
+                        callbacks,
+                        "outcome",
+                        JobOutcome(job=job, status="error", result=result, error=message),
+                    )
+                    continue
+
+                # The email is out; a logging problem must not be reported as a
+                # send failure (that would invite a duplicate send).
+                summary.sent += 1
+                _notify(callbacks, "log", f"[sent] Email sent to {recipient}")
+                try:
                     log_application(
                         conn,
                         company=company,
@@ -280,13 +304,32 @@ def run_batch(
                         body=result["body"],
                         status="sent",
                     )
-                    summary.sent += 1
-                    _notify(callbacks, "log", f"[sent] Email sent to {recipient}")
+                except Exception as exc:  # noqa: BLE001
+                    message = f"Email sent to {recipient} but logging failed: {exc}"
+                    _notify(callbacks, "log", f"[warning] {message}", "warning")
+                    _notify(
+                        callbacks,
+                        "outcome",
+                        JobOutcome(job=job, status="sent", result=result, error=message),
+                    )
+                else:
                     _notify(
                         callbacks, "outcome", JobOutcome(job=job, status="sent", result=result)
                     )
+            else:
+                try:
+                    log_application(
+                        conn,
+                        company=company,
+                        role=role,
+                        recipient_email=recipient,
+                        fit_score=score,
+                        subject=result["subject"],
+                        body=result["body"],
+                        status="dry_run",
+                    )
                 except Exception as exc:  # noqa: BLE001
-                    message = f"Failed to send to {recipient}: {exc}"
+                    message = f"Failed to log dry-run draft for {recipient}: {exc}"
                     _notify(callbacks, "log", f"[error] {message}", "error")
                     summary.skipped += 1
                     _notify(
@@ -294,26 +337,18 @@ def run_batch(
                         "outcome",
                         JobOutcome(job=job, status="error", result=result, error=message),
                     )
-            else:
-                log_application(
-                    conn,
-                    company=company,
-                    role=role,
-                    recipient_email=recipient,
-                    fit_score=score,
-                    subject=result["subject"],
-                    body=result["body"],
-                    status="dry_run",
-                )
-                summary.dry_run += 1
-                _notify(
-                    callbacks,
-                    "log",
-                    f"[dry-run] Draft logged (not sent) for {recipient}",
-                )
-                _notify(
-                    callbacks, "outcome", JobOutcome(job=job, status="dry_run", result=result)
-                )
+                else:
+                    summary.dry_run += 1
+                    _notify(
+                        callbacks,
+                        "log",
+                        f"[dry-run] Draft logged (not sent) for {recipient}",
+                    )
+                    _notify(
+                        callbacks,
+                        "outcome",
+                        JobOutcome(job=job, status="dry_run", result=result),
+                    )
 
         _notify(callbacks, "progress", total, total)
     finally:

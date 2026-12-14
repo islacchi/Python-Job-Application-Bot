@@ -1,5 +1,4 @@
 import os
-import sqlite3
 import tempfile
 import unittest
 
@@ -82,28 +81,72 @@ class TestDB(unittest.TestCase):
         )
         self.assertTrue(is_already_sent(self.conn, "sent@example.com"))
 
-    def test_recipient_email_unique(self):
+    def test_recipient_email_upserts_instead_of_duplicating(self):
+        email = "dupe@example.com"
         log_application(
             self.conn,
             company="Acme",
             role="Dev",
-            recipient_email="dupe@example.com",
+            recipient_email=email,
             fit_score=70,
             subject="S",
             body="B",
             status="dry_run",
         )
-        with self.assertRaises(sqlite3.IntegrityError):
-            log_application(
-                self.conn,
-                company="Acme",
-                role="Dev2",
-                recipient_email="dupe@example.com",
-                fit_score=71,
-                subject="S2",
-                body="B2",
-                status="dry_run",
-            )
+        log_application(
+            self.conn,
+            company="Acme",
+            role="Dev 2",
+            recipient_email=email,
+            fit_score=71,
+            subject="S2",
+            body="B2",
+            status="sent",
+        )
+        rows = self.conn.execute(
+            "SELECT * FROM applications WHERE recipient_email = ?", (email,)
+        ).fetchall()
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0]["status"], "sent")
+        self.assertEqual(rows[0]["role"], "Dev 2")
+
+        # A sent record is never downgraded by a later dry-run.
+        log_application(
+            self.conn,
+            company="Acme",
+            role="Dev 3",
+            recipient_email=email,
+            fit_score=60,
+            subject="S3",
+            body="B3",
+            status="dry_run",
+        )
+        row = self.conn.execute(
+            "SELECT * FROM applications WHERE recipient_email = ?", (email,)
+        ).fetchone()
+        self.assertEqual(row["status"], "sent")
+        self.assertEqual(row["role"], "Dev 2")
+
+    def test_update_application_status(self):
+        from src.db import update_application_status
+
+        app_id = log_application(
+            self.conn,
+            company="Acme",
+            role="Dev",
+            recipient_email="mark@example.com",
+            fit_score=70,
+            subject="S",
+            body="B",
+            status="dry_run",
+        )
+        update_application_status(self.conn, app_id, "sent")
+        row = self.conn.execute(
+            "SELECT status FROM applications WHERE id = ?", (app_id,)
+        ).fetchone()
+        self.assertEqual(row["status"], "sent")
+        with self.assertRaises(ValueError):
+            update_application_status(self.conn, app_id, "bogus")
 
 
 if __name__ == "__main__":

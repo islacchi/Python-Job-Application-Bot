@@ -31,7 +31,7 @@ from PySide6.QtWidgets import (
 
 from app import database, theme
 from app.context import AppContext
-from src.db import application_status_counts, list_applications
+from src.db import application_status_counts, list_applications, update_application_status
 
 STATUS_COLORS = {
     "sent": theme.SUCCESS,
@@ -186,6 +186,15 @@ class HistoryTab(QWidget):
         self.app_body.setReadOnly(True)
         details_layout.addWidget(self.app_body)
 
+        mark_row = QHBoxLayout()
+        self.mark_sent_btn = QPushButton("Mark as sent")
+        self.mark_sent_btn.setToolTip(
+            "Use this if the email was sent but not recorded; it will be skipped in future runs"
+        )
+        mark_row.addWidget(self.mark_sent_btn)
+        mark_row.addStretch(1)
+        details_layout.addLayout(mark_row)
+
         splitter.addWidget(details)
         splitter.setSizes([600, 350])
         layout.addWidget(splitter, 1)
@@ -257,6 +266,7 @@ class HistoryTab(QWidget):
         self.copy_item_btn.clicked.connect(
             lambda: QApplication.clipboard().setText(self.run_item_details.toPlainText())
         )
+        self.mark_sent_btn.clicked.connect(self._mark_selected_sent)
         self.apps_table.itemSelectionChanged.connect(self._show_application_details)
         self.runs_table.itemSelectionChanged.connect(self._load_run_items)
         self.run_items_table.itemSelectionChanged.connect(self._show_run_item_details)
@@ -436,6 +446,31 @@ class HistoryTab(QWidget):
         if item.get("body"):
             parts += ["", str(item["body"])]
         self.run_item_details.setPlainText("\n".join(parts))
+
+    def _mark_selected_sent(self) -> None:
+        index = self._selected_table_row(self.apps_table)
+        if index < 0 or index >= len(self._application_rows):
+            return
+        row = self._application_rows[index]
+        if row.get("status") == "sent":
+            QMessageBox.information(
+                self, "Mark as sent", "This application is already marked as sent."
+            )
+            return
+        answer = QMessageBox.question(
+            self,
+            "Mark as sent",
+            f"Mark the application to {row.get('recipient_email')} as sent?\n\n"
+            "Use this only if the email actually went out. It will be skipped in future runs.",
+        )
+        if answer != QMessageBox.StandardButton.Yes:
+            return
+        try:
+            update_application_status(self.context.applications(), int(row["id"]), "sent")
+        except Exception as exc:  # noqa: BLE001
+            QMessageBox.critical(self, "Mark as sent", str(exc))
+            return
+        self._refresh_applications()
 
     # -- export -----------------------------------------------------------
     def _export_applications(self) -> None:

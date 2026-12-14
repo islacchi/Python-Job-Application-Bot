@@ -39,6 +39,7 @@ def fake_pipeline(monkeypatch):
         "already_sent": set(),
         "evaluate_error": None,
         "send_error": None,
+        "log_error": None,
         "results": {},
     }
 
@@ -66,6 +67,8 @@ def fake_pipeline(monkeypatch):
         return recipient in state["already_sent"]
 
     def fake_log(conn, **kwargs):
+        if state["log_error"]:
+            raise state["log_error"]
         state["logged"].append(kwargs)
         return len(state["logged"])
 
@@ -212,6 +215,28 @@ def test_run_batch_send_error_logged(tmp_path, fake_pipeline, monkeypatch):
     assert summary.sent == 0
     assert summary.skipped == 1
     assert callbacks.outcomes[0].status == "error"
+
+
+def test_run_batch_send_log_failure_still_counts_sent(tmp_path, fake_pipeline, monkeypatch):
+    monkeypatch.setenv("GMAIL_ADDRESS", "me@gmail.com")
+    monkeypatch.setenv("GMAIL_APP_PASSWORD", "secret")
+    fake_pipeline["log_error"] = RuntimeError("disk full")
+    callbacks = RecordingCallbacks()
+    summary = run_batch(make_options(tmp_path, send=True), callbacks)
+    assert summary.sent == 1
+    assert summary.skipped == 0
+    assert callbacks.outcomes[0].status == "sent"
+    assert "logging failed" in callbacks.outcomes[0].error
+
+
+def test_run_batch_dry_run_log_failure(tmp_path, fake_pipeline):
+    fake_pipeline["log_error"] = RuntimeError("disk full")
+    callbacks = RecordingCallbacks()
+    summary = run_batch(make_options(tmp_path), callbacks)
+    assert summary.dry_run == 0
+    assert summary.skipped == 1
+    assert callbacks.outcomes[0].status == "error"
+    assert "Failed to log" in callbacks.outcomes[0].error
 
 
 def test_run_batch_interactive_skip_and_quit(tmp_path, fake_pipeline):
