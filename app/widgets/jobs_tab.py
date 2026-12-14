@@ -244,7 +244,7 @@ class JobsTab(QWidget):
                     f"{seen_emails[email]} and {row + 1}. Remove one of them first."
                 )
             seen_emails[email] = row + 1
-            jobs.append(dict(zip(KEYS, values)))
+            jobs.append(dict(zip(KEYS, values, strict=False)))
         return jobs
 
     def _update_status(self) -> None:

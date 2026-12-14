@@ -9,7 +9,6 @@ from __future__ import annotations
 import sqlite3
 from datetime import datetime, timedelta
 from pathlib import Path
-from typing import Optional
 
 from app import paths
 
@@ -27,7 +26,7 @@ def _rotate(folder: Path, label: str, keep: int) -> None:
         old.unlink(missing_ok=True)
 
 
-def _newest(folder: Path, label: str) -> Optional[Path]:
+def _newest(folder: Path, label: str) -> Path | None:
     backups = sorted(folder.glob(f"{label}-*.db"))
     return backups[-1] if backups else None
 
@@ -55,7 +54,7 @@ def backup_connection(
     keep: int = DEFAULT_KEEP,
     force: bool = False,
     min_interval_hours: float = DEFAULT_MIN_INTERVAL_HOURS,
-) -> Optional[Path]:
+) -> Path | None:
     """Back up an open connection. Returns the file, or None when throttled."""
     target_dir = Path(folder) if folder is not None else backup_dir()
     target_dir.mkdir(parents=True, exist_ok=True)
@@ -79,7 +78,7 @@ def backup_database_file(
     keep: int = DEFAULT_KEEP,
     force: bool = False,
     min_interval_hours: float = DEFAULT_MIN_INTERVAL_HOURS,
-) -> Optional[Path]:
+) -> Path | None:
     """Back up a database file. Returns the backup, or None when skipped."""
     source_path = Path(db_path)
     if not source_path.exists():

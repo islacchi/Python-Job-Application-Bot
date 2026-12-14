@@ -11,10 +11,10 @@ from __future__ import annotations
 import csv
 import io
 import os
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from pathlib import Path
 from threading import Event
-from typing import Any, Optional
+from typing import Any
 
 from src.db import (
     count_sent_since,
@@ -41,9 +41,9 @@ class RunOptions:
     send: bool = False
     interactive: bool = False
     force_ocr: bool = False
-    model: Optional[str] = None
+    model: str | None = None
     delivery: str = "smtp"  # "smtp" or "gmail_api"
-    gmail_token_path: Optional[str] = None
+    gmail_token_path: str | None = None
     send_delay: float = 0.0
     max_sends_per_day: int = 0  # 0 = unlimited
 
@@ -55,7 +55,7 @@ class RunSummary:
     dry_run: int = 0
     skipped: int = 0
     cancelled: bool = False
-    error: Optional[str] = None
+    error: str | None = None
 
 
 @dataclass
@@ -64,16 +64,17 @@ class JobOutcome:
 
     job: dict[str, str]
     status: str  # sent | dry_run | skipped | error | quit
-    result: Optional[dict[str, Any]] = None
-    error: Optional[str] = None
-    category: Optional[str] = None
+    result: dict[str, Any] | None = None
+    error: str | None = None
+    category: str | None = None
 
     @property
-    def score(self) -> Optional[int]:
+    def score(self) -> int | None:
         if self.result is None:
             return None
         try:
-            return int(self.result.get("fit_score"))
+            value = self.result.get("fit_score")
+            return int(value) if value is not None else None
         except (TypeError, ValueError):
             return None
 
@@ -154,8 +155,8 @@ def _throttle_wait(cancel: Event, seconds: float) -> None:
 
 def run_batch(
     options: RunOptions,
-    callbacks: Optional[BatchCallbacks] = None,
-    cancel: Optional[Event] = None,
+    callbacks: BatchCallbacks | None = None,
+    cancel: Event | None = None,
 ) -> RunSummary:
     """Run the evaluation/send pipeline.
 

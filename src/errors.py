@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-from typing import Optional
-
 CATEGORIES = ("config", "auth", "quota", "network", "content", "delivery", "app")
 
 _QUOTA_MARKERS = ("429", "resource exhausted", "quota", "rate limit", "rate-limit")
@@ -40,7 +38,7 @@ class AppError(RuntimeError):
     category = "app"
 
     def __init__(
-        self, message: str, *, hint: Optional[str] = None, cause: Optional[BaseException] = None
+        self, message: str, *, hint: str | None = None, cause: BaseException | None = None
     ) -> None:
         super().__init__(message)
         self.hint = hint

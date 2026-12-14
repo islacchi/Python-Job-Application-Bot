@@ -322,7 +322,9 @@ class SettingsTab(QWidget):
     def _theme_changed(self) -> None:
         name = self.theme_combo.currentData() or "dark"
         self.context.update_setting("theme", name)
-        apply_theme(QApplication.instance(), name)
+        application = QApplication.instance()
+        if isinstance(application, QApplication):
+            apply_theme(application, name)
         self.status_label.setText(f"{name.capitalize()} theme applied.")
 
     def _browse(self, target: QLineEdit, file_filter: str, open_file: bool) -> None:
@@ -367,7 +369,9 @@ class SettingsTab(QWidget):
         self.theme_combo.blockSignals(True)
         self.theme_combo.setCurrentIndex(self.theme_combo.findData(defaults.theme))
         self.theme_combo.blockSignals(False)
-        apply_theme(QApplication.instance(), defaults.theme)
+        application = QApplication.instance()
+        if isinstance(application, QApplication):
+            apply_theme(application, defaults.theme)
         self.status_label.setText("Defaults loaded. Press Save settings to apply them.")
 
     def _save_credentials(self) -> None:

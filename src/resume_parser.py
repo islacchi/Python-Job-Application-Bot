@@ -14,7 +14,6 @@ import hashlib
 import os
 import sys
 from pathlib import Path
-from typing import Optional
 
 from src.db import get_cached_resume, upsert_resume_cache
 
@@ -23,7 +22,7 @@ class OCRDependencyError(RuntimeError):
     """Raised when OCR fallback is needed but Tesseract/Poppler are unavailable."""
 
 
-def _vendor_dir() -> Optional[Path]:
+def _vendor_dir() -> Path | None:
     """Locate the optional ``vendor`` folder containing bundled OCR tools.
 
     Portable builds may ship ``vendor/tesseract/tesseract.exe`` and
@@ -139,7 +138,10 @@ def _extract_with_ocr(path: str) -> str:
         if vendor_poppler.is_dir():
             poppler_path = str(vendor_poppler)
     try:
-        images = convert_from_path(path, dpi=300, poppler_path=poppler_path)
+        if poppler_path:
+            images = convert_from_path(path, dpi=300, poppler_path=poppler_path)
+        else:
+            images = convert_from_path(path, dpi=300)
     except Exception as e:
         msg = str(e).lower()
         if "poppler" in msg or "pdftoppm" in msg or "page count" in msg or isinstance(e, FileNotFoundError):

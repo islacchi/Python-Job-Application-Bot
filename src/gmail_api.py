@@ -9,15 +9,14 @@ from __future__ import annotations
 import base64
 from email.message import EmailMessage
 from pathlib import Path
-from typing import Any, Optional
+from typing import Any
+
+from src.errors import AppError
 
 SCOPES = ["https://www.googleapis.com/auth/gmail.send"]
 PROFILE_URL = "https://gmail.googleapis.com/gmail/v1/users/me/profile"
 SEND_URL = "https://gmail.googleapis.com/gmail/v1/users/me/messages/send"
 TIMEOUT = 30
-
-
-from src.errors import AppError
 
 
 class GmailAPIError(AppError):

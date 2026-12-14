@@ -7,8 +7,8 @@ from PySide6.QtWidgets import QLabel, QMainWindow, QMessageBox, QTabWidget
 
 from app import database, paths
 from app.context import AppContext
-from app.version import APP_NAME, __version__
 from app.validation import Issue, validate_config
+from app.version import APP_NAME, __version__
 from app.widgets.history_tab import HistoryTab
 from app.widgets.jobs_tab import JobsTab
 from app.widgets.resume_tab import ResumeTab
@@ -183,7 +183,9 @@ class MainWindow(QMainWindow):
                 pass
 
     def closeEvent(self, event: QCloseEvent) -> None:  # noqa: N802 - Qt API
-        database.save_window_state(self.context.history, GEOMETRY_KEY, self.saveGeometry())
+        database.save_window_state(
+            self.context.history, GEOMETRY_KEY, bytes(self.saveGeometry().data())
+        )
         database.set_setting(self.context.history, TAB_INDEX_KEY, str(self.tabs.currentIndex()))
         self.context.close()
         super().closeEvent(event)

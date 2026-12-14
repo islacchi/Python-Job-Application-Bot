@@ -5,7 +5,7 @@ from __future__ import annotations
 import csv
 from datetime import datetime
 from pathlib import Path
-from typing import Any, Optional
+from typing import Any
 
 from PySide6.QtCore import Qt, QTimer
 from PySide6.QtGui import QColor
@@ -66,7 +66,7 @@ RUN_ITEM_EXPORT_FIELDS = [
 ]
 
 
-def format_timestamp(value: Optional[str]) -> str:
+def format_timestamp(value: str | None) -> str:
     """Render an ISO timestamp as local ``YYYY-MM-DD HH:MM``."""
     if not value:
         return ""
@@ -455,13 +455,13 @@ class HistoryTab(QWidget):
         rows = {index.row() for index in table.selectedIndexes()}
         return next(iter(rows)) if len(rows) == 1 else -1
 
-    def _selected_application_id(self) -> Optional[int]:
+    def _selected_application_id(self) -> int | None:
         index = self._selected_table_row(self.apps_table)
         if 0 <= index < len(self._application_rows):
             return self._application_rows[index].get("id")
         return None
 
-    def _selected_run_id(self) -> Optional[int]:
+    def _selected_run_id(self) -> int | None:
         index = self._selected_table_row(self.runs_table)
         if 0 <= index < len(self._run_rows):
             return self._run_rows[index].get("id")

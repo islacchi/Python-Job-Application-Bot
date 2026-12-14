@@ -3,9 +3,9 @@
 from __future__ import annotations
 
 import os
+from collections.abc import Iterable
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Iterable, Optional
 
 from app import paths
 from app.settings import AppSettings
@@ -22,7 +22,7 @@ class Issue:
 
 
 def validate_config(
-    settings: AppSettings, env: Optional[dict[str, str]] = None
+    settings: AppSettings, env: dict[str, str] | None = None
 ) -> list[Issue]:
     """Return errors/warnings for the current configuration."""
     values = os.environ if env is None else env

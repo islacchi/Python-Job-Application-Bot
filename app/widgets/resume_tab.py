@@ -154,7 +154,9 @@ class ResumeTab(QWidget):
         QThreadPool.globalInstance().start(worker)
 
     def _on_extracted(self, result: object) -> None:
-        text, method = result  # type: ignore[misc]
+        from typing import cast
+
+        text, method = cast(tuple[str, str], result)
         self.context.resume_text = text
         self.context.resume_method = method
         self.text_view.setPlainText(text)

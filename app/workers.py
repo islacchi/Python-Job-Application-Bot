@@ -2,8 +2,9 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from threading import Event
-from typing import Any, Callable, Optional
+from typing import Any
 
 from PySide6.QtCore import QObject, QRunnable, Signal, Slot
 
@@ -58,7 +59,7 @@ class BatchWorker(QRunnable):
         self._cancel = Event()
         self._decision_ready = Event()
         self._decision = "skip"
-        self._edited_result: Optional[dict[str, Any]] = None
+        self._edited_result: dict[str, Any] | None = None
         self.setAutoDelete(True)
 
     # -- called from the UI thread ---------------------------------------
@@ -66,7 +67,7 @@ class BatchWorker(QRunnable):
         self._cancel.set()
         self._decision_ready.set()
 
-    def resolve_draft(self, decision: str, result: Optional[dict[str, Any]] = None) -> None:
+    def resolve_draft(self, decision: str, result: dict[str, Any] | None = None) -> None:
         self._decision = decision
         self._edited_result = result
         self._decision_ready.set()

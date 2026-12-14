@@ -17,13 +17,12 @@ from email.message import EmailMessage
 from email.utils import formatdate, make_msgid
 from pathlib import Path
 
+from src.errors import AppError
+
 SMTP_HOST = "smtp.gmail.com"
 SMTP_PORT = 465  # implicit SSL
 SMTP_STARTTLS_PORT = 587
 SMTP_TIMEOUT = 30
-
-
-from src.errors import AppError
 
 
 class MailError(AppError):

@@ -29,7 +29,7 @@ class DraftDialog(QDialog):
     ) -> None:
         super().__init__(parent)
         self.decision = "skip"
-        self.result = dict(result)
+        self.draft = dict(result)
         self._send_mode = send_mode
         self.setWindowTitle(f"Review draft — {job.get('company', '')} / {job.get('role', '')}")
         self.setModal(True)
@@ -45,18 +45,18 @@ class DraftDialog(QDialog):
         details.addRow("Company:", QLabel(job.get("company", "")))
         details.addRow("Role:", QLabel(job.get("role", "")))
         details.addRow("Recipient:", QLabel(job.get("hr_email", "")))
-        details.addRow("Applicant:", QLabel(str(self.result.get("applicant_name", ""))))
-        details.addRow("Fit score:", QLabel(str(self.result.get("fit_score", ""))))
-        skills = self.result.get("matched_skills") or []
+        details.addRow("Applicant:", QLabel(str(self.draft.get("applicant_name", ""))))
+        details.addRow("Fit score:", QLabel(str(self.draft.get("fit_score", ""))))
+        skills = self.draft.get("matched_skills") or []
         details.addRow("Matched skills:", QLabel(", ".join(skills) if skills else "(none)"))
         layout.addLayout(details)
 
         layout.addWidget(QLabel("Subject"))
-        self.subject_edit = QLineEdit(str(self.result.get("subject", "")))
+        self.subject_edit = QLineEdit(str(self.draft.get("subject", "")))
         layout.addWidget(self.subject_edit)
 
         layout.addWidget(QLabel("Email body"))
-        self.body_edit = QPlainTextEdit(str(self.result.get("body", "")))
+        self.body_edit = QPlainTextEdit(str(self.draft.get("body", "")))
         layout.addWidget(self.body_edit, 1)
 
         buttons = QHBoxLayout()
@@ -87,8 +87,8 @@ class DraftDialog(QDialog):
 
     # -- actions ----------------------------------------------------------
     def _approve(self) -> None:
-        self.result["subject"] = self.subject_edit.text().strip()
-        self.result["body"] = self.body_edit.toPlainText().strip()
+        self.draft["subject"] = self.subject_edit.text().strip()
+        self.draft["body"] = self.body_edit.toPlainText().strip()
         self.decision = "send"
         self.accept()
 

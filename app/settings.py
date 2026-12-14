@@ -59,10 +59,10 @@ class AppSettings:
     daily_send_cap: int = 0  # 0 = unlimited
 
     @classmethod
-    def load(cls, conn: sqlite3.Connection) -> "AppSettings":
+    def load(cls, conn: sqlite3.Connection) -> AppSettings:
         stored = database.get_all_settings(conn)
         defaults = cls()
-        values = {}
+        values: dict[str, object] = {}
         migrated_model = False
         for item in fields(cls):
             raw = stored.get(f"app.{item.name}")

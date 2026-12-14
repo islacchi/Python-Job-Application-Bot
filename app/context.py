@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import sqlite3
-from typing import Optional
 
 from PySide6.QtCore import QObject, Signal
 
@@ -22,15 +21,15 @@ class AppContext(QObject):
         self,
         settings: AppSettings,
         history_conn: sqlite3.Connection,
-        parent: Optional[QObject] = None,
+        parent: QObject | None = None,
     ) -> None:
         super().__init__(parent)
         self.settings = settings
         self.history = history_conn
         self.resume_text: str = ""
         self.resume_method: str = ""
-        self._applications_conn: Optional[sqlite3.Connection] = None
-        self._applications_path: Optional[str] = None
+        self._applications_conn: sqlite3.Connection | None = None
+        self._applications_path: str | None = None
 
     def applications(self) -> sqlite3.Connection:
         """Lazily open (and reuse) the pipeline database connection."""

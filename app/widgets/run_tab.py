@@ -543,7 +543,7 @@ class RunTab(QWidget):
             return
         dialog = DraftDialog(job, result, self._send_mode, self)
         dialog.exec()
-        edited = dialog.result if dialog.decision == "send" else None
+        edited = dialog.draft if dialog.decision == "send" else None
         self._worker.resolve_draft(dialog.decision, edited)
 
     def _on_outcome(self, outcome: JobOutcome) -> None:

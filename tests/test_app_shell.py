@@ -513,8 +513,8 @@ def test_draft_dialog_approve_uses_edits(qapp):
     dialog.body_edit.setPlainText("New body")
     dialog._approve()
     assert dialog.decision == "send"
-    assert dialog.result["subject"] == "New subject"
-    assert dialog.result["body"] == "New body"
+    assert dialog.draft["subject"] == "New subject"
+    assert dialog.draft["body"] == "New body"
 
 
 def test_draft_dialog_reject_skips(qapp):

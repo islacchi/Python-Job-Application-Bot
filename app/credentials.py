@@ -7,7 +7,6 @@ from __future__ import annotations
 
 import os
 from pathlib import Path
-from typing import Optional
 
 SERVICE = "JobApplyBot"
 SECRET_FIELDS = ("GEMINI_API_KEY", "GMAIL_APP_PASSWORD")
@@ -22,7 +21,7 @@ def _keyring():
         return None
 
 
-def backend_name() -> Optional[str]:
+def backend_name() -> str | None:
     """Name of the active keyring backend, or None when unavailable."""
     keyring = _keyring()
     if keyring is None:
@@ -40,7 +39,7 @@ def available() -> bool:
     return backend_name() is not None
 
 
-def get_secret(name: str) -> Optional[str]:
+def get_secret(name: str) -> str | None:
     keyring = _keyring()
     if keyring is None:
         return None

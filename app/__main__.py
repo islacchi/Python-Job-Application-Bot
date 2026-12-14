@@ -97,11 +97,6 @@ def main(argv: list[str] | None = None) -> int:
     guard = SingleInstance()
     if not guard.try_acquire():
         return 0
-    guard.activated.connect(lambda: (
-        window.showNormal(),
-        window.raise_(),
-        window.activateWindow(),
-    ))
 
     reporter = CrashReporter()
     install_exception_hooks(reporter.report)
@@ -122,6 +117,13 @@ def main(argv: list[str] | None = None) -> int:
         apply_theme(app, settings.theme)
         context = AppContext(settings, history)
         window = MainWindow(context)
+
+        def raise_window() -> None:
+            window.showNormal()
+            window.raise_()
+            window.activateWindow()
+
+        guard.activated.connect(raise_window)
         window.show()
         from app.widgets.first_run import FirstRunDialog
 

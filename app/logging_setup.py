@@ -7,8 +7,8 @@ import logging.handlers
 import sys
 import threading
 import traceback
+from collections.abc import Callable
 from pathlib import Path
-from typing import Callable, Optional
 
 from app import paths
 
@@ -58,7 +58,7 @@ def setup_logging(
     return logger
 
 
-_display: Optional[Display] = None
+_display: Display | None = None
 
 
 def _handle_exception(exc_type, exc_value, exc_tb) -> None:
@@ -74,7 +74,7 @@ def _handle_exception(exc_type, exc_value, exc_tb) -> None:
             pass
 
 
-def install_exception_hooks(display: Optional[Display] = None) -> None:
+def install_exception_hooks(display: Display | None = None) -> None:
     """Log uncaught exceptions and optionally hand them to ``display``."""
     global _display
     _display = display

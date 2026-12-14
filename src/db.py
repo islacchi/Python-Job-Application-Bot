@@ -10,7 +10,7 @@ from __future__ import annotations
 import sqlite3
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Optional
+from typing import Any
 
 from src.migrations import apply_migrations
 
@@ -81,7 +81,7 @@ def init_db(db_path: str) -> sqlite3.Connection:
     return conn
 
 
-def get_cached_resume(conn: sqlite3.Connection, file_hash: str) -> Optional[dict[str, Any]]:
+def get_cached_resume(conn: sqlite3.Connection, file_hash: str) -> dict[str, Any] | None:
     """Return cached resume extraction for the given file hash, or None."""
     cur = conn.execute(
         "SELECT file_hash, extracted_text, extraction_method, updated_at FROM resume_cache WHERE file_hash = ?",
@@ -129,11 +129,11 @@ def log_application(
     company: str,
     role: str,
     recipient_email: str,
-    fit_score: Optional[int],
+    fit_score: int | None,
     subject: str,
     body: str,
     status: str,
-    applied_at: Optional[str] = None,
+    applied_at: str | None = None,
 ) -> int:
     """Log an application record and return its row id.
 
@@ -204,8 +204,8 @@ def clear_applications(conn: sqlite3.Connection) -> int:
 
 def list_applications(
     conn: sqlite3.Connection,
-    status: Optional[str] = None,
-    search: Optional[str] = None,
+    status: str | None = None,
+    search: str | None = None,
     limit: int = 500,
 ) -> list[dict[str, Any]]:
     """Return recent application records, newest first, with optional filters."""

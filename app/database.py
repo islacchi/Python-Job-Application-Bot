@@ -13,7 +13,7 @@ from __future__ import annotations
 import sqlite3
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Optional
+from typing import Any
 
 from src.migrations import apply_migrations
 
@@ -107,7 +107,7 @@ def init_history_db(db_path: str | Path) -> sqlite3.Connection:
 # Settings
 # ---------------------------------------------------------------------------
 
-def get_setting(conn: sqlite3.Connection, key: str, default: Optional[str] = None) -> Optional[str]:
+def get_setting(conn: sqlite3.Connection, key: str, default: str | None = None) -> str | None:
     row = conn.execute("SELECT value FROM settings WHERE key = ?", (key,)).fetchone()
     return row["value"] if row is not None else default
 
@@ -148,7 +148,7 @@ def save_window_state(conn: sqlite3.Connection, key: str, value: bytes) -> None:
     conn.commit()
 
 
-def load_window_state(conn: sqlite3.Connection, key: str) -> Optional[bytes]:
+def load_window_state(conn: sqlite3.Connection, key: str) -> bytes | None:
     row = conn.execute("SELECT value FROM window_state WHERE key = ?", (key,)).fetchone()
     if row is None:
         return None
@@ -158,6 +158,13 @@ def load_window_state(conn: sqlite3.Connection, key: str) -> Optional[bytes]:
 # ---------------------------------------------------------------------------
 # Runs
 # ---------------------------------------------------------------------------
+
+def _last_rowid(cursor: sqlite3.Cursor) -> int:
+    rowid = cursor.lastrowid
+    if rowid is None:
+        raise RuntimeError("SQLite did not return a row id for the insert.")
+    return int(rowid)
+
 
 def start_run(
     conn: sqlite3.Connection,
@@ -177,7 +184,7 @@ def start_run(
         (_utc_now_iso(), mode, min_score, model, resume_path, csv_path),
     )
     conn.commit()
-    return int(cur.lastrowid)
+    return _last_rowid(cur)
 
 
 def finish_run(
@@ -189,7 +196,7 @@ def finish_run(
     sent: int = 0,
     dry_run: int = 0,
     skipped: int = 0,
-    error: Optional[str] = None,
+    error: str | None = None,
 ) -> None:
     if status not in {"completed", "cancelled", "failed"}:
         raise ValueError(f"Invalid run status: {status}")
@@ -211,11 +218,11 @@ def record_run_item(
     company: str = "",
     role: str = "",
     recipient_email: str = "",
-    fit_score: Optional[int] = None,
+    fit_score: int | None = None,
     status: str = "evaluated",
     subject: str = "",
     body: str = "",
-    error: Optional[str] = None,
+    error: str | None = None,
 ) -> int:
     cur = conn.execute(
         """
@@ -237,11 +244,11 @@ def record_run_item(
         ),
     )
     conn.commit()
-    return int(cur.lastrowid)
+    return _last_rowid(cur)
 
 
 def list_runs(
-    conn: sqlite3.Connection, limit: int = 100, status: Optional[str] = None
+    conn: sqlite3.Connection, limit: int = 100, status: str | None = None
 ) -> list[dict[str, Any]]:
     query = "SELECT * FROM runs"
     params: list[Any] = []
@@ -254,7 +261,7 @@ def list_runs(
     return [dict(row) for row in rows]
 
 
-def get_run(conn: sqlite3.Connection, run_id: int) -> Optional[dict[str, Any]]:
+def get_run(conn: sqlite3.Connection, run_id: int) -> dict[str, Any] | None:
     row = conn.execute("SELECT * FROM runs WHERE id = ?", (run_id,)).fetchone()
     return dict(row) if row is not None else None
 

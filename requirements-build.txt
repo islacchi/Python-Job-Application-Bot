@@ -1,2 +1,4 @@
-# Build-only dependencies (not needed to run the desktop app).
+# Build and development tooling (not needed to run the desktop app).
 pyinstaller>=6.0
+ruff>=0.6
+mypy>=1.10
