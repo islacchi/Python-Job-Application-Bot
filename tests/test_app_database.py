@@ -114,6 +114,21 @@ def test_list_runs_status_filter(conn):
     assert [run["id"] for run in database.list_runs(conn, status="completed")] == [completed]
     assert [run["id"] for run in database.list_runs(conn, status="failed")] == [failed]
     assert len(database.list_runs(conn)) == 2
+    assert database.count_runs(conn) == 2
+    assert database.count_runs(conn, status="failed") == 1
+
+
+def test_list_runs_offset(conn):
+    ids = [
+        database.start_run(
+            conn, mode="dry_run", min_score=70, model="m", resume_path="r", csv_path="c"
+        )
+        for _ in range(3)
+    ]
+    first_page = database.list_runs(conn, limit=2)
+    second_page = database.list_runs(conn, limit=2, offset=2)
+    assert [run["id"] for run in first_page] == [ids[2], ids[1]]
+    assert [run["id"] for run in second_page] == [ids[0]]
 
 
 def test_recover_orphaned_runs(conn):

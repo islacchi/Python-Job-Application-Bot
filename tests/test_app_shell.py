@@ -402,6 +402,50 @@ def test_run_tab_apply_options(qapp, context):
     window.close()
 
 
+def test_history_pagination(qapp, context, monkeypatch):
+    from app.widgets import history_tab as module
+    from src.db import log_application
+
+    monkeypatch.setattr(module, "PAGE_SIZE", 2)
+    for index in range(3):
+        log_application(
+            context.applications(),
+            company=f"C{index}",
+            role="R",
+            recipient_email=f"e{index}@x.test",
+            fit_score=70,
+            subject="S",
+            body="B",
+            status="sent",
+        )
+    for _ in range(3):
+        database.start_run(
+            context.history,
+            mode="dry_run",
+            min_score=70,
+            model="m",
+            resume_path="r",
+            csv_path="c",
+        )
+
+    window = MainWindow(context)
+    history = window.history_tab
+    assert history.apps_table.rowCount() == 2
+    assert "Page 1 of 2" in history.apps_page_label.text()
+    history._apps_next_page()
+    assert history.apps_table.rowCount() == 1
+    assert "Page 2 of 2" in history.apps_page_label.text()
+    history._apps_previous_page()
+    assert history.apps_table.rowCount() == 2
+
+    assert history.runs_table.rowCount() == 2
+    assert "Page 1 of 2" in history.runs_page_label.text()
+    history._runs_next_page()
+    assert history.runs_table.rowCount() == 1
+    assert "Page 2 of 2" in history.runs_page_label.text()
+    window.close()
+
+
 def test_history_scheduled_page(qapp, context, monkeypatch):
     from PySide6.QtWidgets import QMessageBox
 

@@ -253,17 +253,13 @@ def clear_applications(conn: sqlite3.Connection) -> int:
     return max(0, int(cursor.rowcount))
 
 
-def list_applications(
-    conn: sqlite3.Connection,
+def _application_filters(
     status: str | None = None,
     search: str | None = None,
-    limit: int = 500,
     stage: str | None = None,
     follow_up_due: bool = False,
     on_date: str | None = None,
-) -> list[dict[str, Any]]:
-    """Return recent application records, newest first, with optional filters."""
-    query = "SELECT * FROM applications"
+) -> tuple[str, list[Any]]:
     clauses: list[str] = []
     params: list[Any] = []
     if status:
@@ -288,12 +284,44 @@ def list_applications(
             "OR notes LIKE ?)"
         )
         params.extend([like, like, like, like, like])
-    if clauses:
-        query += " WHERE " + " AND ".join(clauses)
-    query += " ORDER BY id DESC LIMIT ?"
-    params.append(max(1, int(limit)))
+    where = " WHERE " + " AND ".join(clauses) if clauses else ""
+    return where, params
+
+
+def list_applications(
+    conn: sqlite3.Connection,
+    status: str | None = None,
+    search: str | None = None,
+    limit: int = 500,
+    stage: str | None = None,
+    follow_up_due: bool = False,
+    on_date: str | None = None,
+    offset: int = 0,
+) -> list[dict[str, Any]]:
+    """Return recent application records, newest first, with optional filters."""
+    where, params = _application_filters(status, search, stage, follow_up_due, on_date)
+    query = (
+        "SELECT * FROM applications"
+        + where
+        + " ORDER BY id DESC LIMIT ? OFFSET ?"
+    )
+    params.extend([max(1, int(limit)), max(0, int(offset))])
     rows = conn.execute(query, params).fetchall()
     return [dict(row) for row in rows]
+
+
+def count_applications(
+    conn: sqlite3.Connection,
+    status: str | None = None,
+    search: str | None = None,
+    stage: str | None = None,
+    follow_up_due: bool = False,
+    on_date: str | None = None,
+) -> int:
+    """Count application records matching the same filters as the list."""
+    where, params = _application_filters(status, search, stage, follow_up_due, on_date)
+    row = conn.execute("SELECT COUNT(*) FROM applications" + where, params).fetchone()
+    return int(row[0])
 
 
 def update_application_tracking(

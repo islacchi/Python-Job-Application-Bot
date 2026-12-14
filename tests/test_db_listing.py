@@ -7,6 +7,7 @@ import pytest
 from src.db import (
     add_suppressed,
     application_status_counts,
+    count_applications,
     count_follow_ups_due,
     count_sent_since,
     get_llm_cache,
@@ -86,6 +87,20 @@ def test_list_applications_limit(tmp_path):
     conn = init_db(tmp_path / "applications.db")
     seed(conn)
     assert len(list_applications(conn, limit=2)) == 2
+    conn.close()
+
+
+def test_count_and_offset(tmp_path):
+    conn = init_db(tmp_path / "applications.db")
+    seed(conn)
+    assert count_applications(conn) == 3
+    assert count_applications(conn, status="sent") == 1
+    first = list_applications(conn, limit=2)
+    second = list_applications(conn, limit=2, offset=2)
+    assert len(first) == 2
+    assert len(second) == 1
+    assert {row["id"] for row in first}.isdisjoint({row["id"] for row in second})
+    assert count_applications(conn, search="acme") == 1
     conn.close()
 
 

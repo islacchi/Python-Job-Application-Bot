@@ -43,12 +43,15 @@ from src.db import (
     add_suppressed,
     application_status_counts,
     clear_applications,
+    count_applications,
     count_follow_ups_due,
     delete_application,
     list_applications,
     update_application_status,
     update_application_tracking,
 )
+
+PAGE_SIZE = 100
 
 APPLICATION_EXPORT_FIELDS = [
     "id",
@@ -130,6 +133,8 @@ class HistoryTab(QWidget):
         self._run_rows: list[dict[str, Any]] = []
         self._run_item_rows: list[dict[str, Any]] = []
         self._scheduled_rows: list[dict[str, Any]] = []
+        self._apps_page = 1
+        self._runs_page = 1
         self._search_timer = QTimer(self)
         self._search_timer.setSingleShot(True)
         self._search_timer.setInterval(250)
@@ -199,6 +204,18 @@ class HistoryTab(QWidget):
         actions.addWidget(self.clear_apps_btn)
         actions.addWidget(self.refresh_apps_btn)
         layout.addLayout(actions)
+
+        apps_pager = QHBoxLayout()
+        apps_pager.setSpacing(8)
+        self.apps_prev_btn = QPushButton("‹ Prev")
+        self.apps_next_btn = QPushButton("Next ›")
+        self.apps_page_label = QLabel("")
+        self.apps_page_label.setProperty("muted", True)
+        apps_pager.addWidget(self.apps_prev_btn)
+        apps_pager.addWidget(self.apps_next_btn)
+        apps_pager.addStretch(1)
+        apps_pager.addWidget(self.apps_page_label)
+        layout.addLayout(apps_pager)
 
         splitter = QSplitter()
         splitter.setChildrenCollapsible(False)
@@ -325,6 +342,18 @@ class HistoryTab(QWidget):
         toolbar.addWidget(self.refresh_runs_btn)
         layout.addLayout(toolbar)
 
+        runs_pager = QHBoxLayout()
+        runs_pager.setSpacing(8)
+        self.runs_prev_btn = QPushButton("‹ Prev")
+        self.runs_next_btn = QPushButton("Next ›")
+        self.runs_page_label = QLabel("")
+        self.runs_page_label.setProperty("muted", True)
+        runs_pager.addWidget(self.runs_prev_btn)
+        runs_pager.addWidget(self.runs_next_btn)
+        runs_pager.addStretch(1)
+        runs_pager.addWidget(self.runs_page_label)
+        layout.addLayout(runs_pager)
+
         splitter = QSplitter()
         splitter.setOrientation(Qt.Orientation.Vertical)
         splitter.setChildrenCollapsible(False)
@@ -418,14 +447,18 @@ class HistoryTab(QWidget):
     def _connect(self) -> None:
         self.refresh_apps_btn.clicked.connect(self._refresh_applications)
         self.refresh_runs_btn.clicked.connect(self._refresh_runs)
-        self.status_filter.currentIndexChanged.connect(self._refresh_applications)
-        self.stage_filter.currentIndexChanged.connect(self._refresh_applications)
-        self.follow_up_check.toggled.connect(self._refresh_applications)
+        self.status_filter.currentIndexChanged.connect(self._reset_apps_page)
+        self.stage_filter.currentIndexChanged.connect(self._reset_apps_page)
+        self.follow_up_check.toggled.connect(self._reset_apps_page)
         self.follow_up_enabled.toggled.connect(self.follow_up_date.setEnabled)
         self.save_tracking_btn.clicked.connect(self._save_tracking)
-        self.run_status_filter.currentIndexChanged.connect(self._refresh_runs)
+        self.apps_prev_btn.clicked.connect(self._apps_previous_page)
+        self.apps_next_btn.clicked.connect(self._apps_next_page)
+        self.runs_prev_btn.clicked.connect(self._runs_previous_page)
+        self.runs_next_btn.clicked.connect(self._runs_next_page)
+        self.run_status_filter.currentIndexChanged.connect(self._reset_runs_page)
         self.search_edit.textChanged.connect(lambda _: self._search_timer.start())
-        self._search_timer.timeout.connect(self._refresh_applications)
+        self._search_timer.timeout.connect(self._reset_apps_page)
         self.export_apps_btn.clicked.connect(self._export_applications)
         self.check_replies_btn.clicked.connect(self._check_replies)
         self.export_run_items_btn.clicked.connect(self._export_run_items)
@@ -472,12 +505,23 @@ class HistoryTab(QWidget):
         follow_up_due = self.follow_up_check.isChecked()
         try:
             conn = self.context.applications()
+            total = count_applications(
+                conn,
+                status=status,
+                stage=stage,
+                search=search,
+                follow_up_due=follow_up_due,
+            )
+            max_page = max(1, (total + PAGE_SIZE - 1) // PAGE_SIZE)
+            self._apps_page = min(max(1, self._apps_page), max_page)
             rows = list_applications(
                 conn,
                 status=status,
                 stage=stage,
                 search=search,
                 follow_up_due=follow_up_due,
+                limit=PAGE_SIZE,
+                offset=(self._apps_page - 1) * PAGE_SIZE,
             )
             counts = application_status_counts(conn)
             due = count_follow_ups_due(conn)
@@ -510,12 +554,17 @@ class HistoryTab(QWidget):
             self.apps_table.setUpdatesEnabled(True)
 
         self._clear_details()
-        total = sum(counts.values())
+        all_time = sum(counts.values())
         self.apps_stats_label.setText(
-            f"All time: {total} · sent {counts.get('sent', 0)} · "
+            f"All time: {all_time} · sent {counts.get('sent', 0)} · "
             f"dry-run {counts.get('dry_run', 0)} · skipped {counts.get('skipped', 0)} · "
             f"follow-ups due {due}"
         )
+        self.apps_page_label.setText(
+            f"Page {self._apps_page} of {max_page} · {total} record(s)"
+        )
+        self.apps_prev_btn.setEnabled(self._apps_page > 1)
+        self.apps_next_btn.setEnabled(self._apps_page < max_page)
         self.status_label.setText(f"{len(rows)} application(s) shown.")
         if previous_id is not None:
             for index, row in enumerate(rows):
@@ -527,7 +576,15 @@ class HistoryTab(QWidget):
         previous_id = self._selected_run_id()
         status = self.run_status_filter.currentData() or None
         try:
-            rows = database.list_runs(self.context.history, status=status)
+            total = database.count_runs(self.context.history, status=status)
+            max_page = max(1, (total + PAGE_SIZE - 1) // PAGE_SIZE)
+            self._runs_page = min(max(1, self._runs_page), max_page)
+            rows = database.list_runs(
+                self.context.history,
+                limit=PAGE_SIZE,
+                status=status,
+                offset=(self._runs_page - 1) * PAGE_SIZE,
+            )
         except Exception as exc:  # noqa: BLE001
             self._run_rows = []
             self.runs_table.setRowCount(0)
@@ -559,6 +616,9 @@ class HistoryTab(QWidget):
             self.runs_table.setUpdatesEnabled(True)
         self.run_items_table.setRowCount(0)
         self.run_item_details.clear()
+        self.runs_page_label.setText(f"Page {self._runs_page} of {max_page} · {total} run(s)")
+        self.runs_prev_btn.setEnabled(self._runs_page > 1)
+        self.runs_next_btn.setEnabled(self._runs_page < max_page)
 
         if previous_id is not None:
             for index, row in enumerate(rows):
@@ -619,6 +679,33 @@ class HistoryTab(QWidget):
         self._refresh_scheduled()
 
     # -- selection helpers ------------------------------------------------
+    def _reset_apps_page(self) -> None:
+        self._apps_page = 1
+        self._refresh_applications()
+
+    def _reset_runs_page(self) -> None:
+        self._runs_page = 1
+        self._refresh_runs()
+
+    def _apps_previous_page(self) -> None:
+        if self._apps_page > 1:
+            self._apps_page -= 1
+            self._refresh_applications()
+
+    def _apps_next_page(self) -> None:
+        self._apps_page += 1
+        self._refresh_applications()
+
+    def _runs_previous_page(self) -> None:
+        if self._runs_page > 1:
+            self._runs_page -= 1
+            self._refresh_runs()
+
+    def _runs_next_page(self) -> None:
+        self._runs_page += 1
+        self._refresh_runs()
+
+
     @staticmethod
     def _selected_table_row(table: QTableWidget) -> int:
         rows = {index.row() for index in table.selectedIndexes()}

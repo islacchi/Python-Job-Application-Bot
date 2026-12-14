@@ -286,17 +286,29 @@ def record_run_item(
 
 
 def list_runs(
-    conn: sqlite3.Connection, limit: int = 100, status: str | None = None
+    conn: sqlite3.Connection,
+    limit: int = 100,
+    status: str | None = None,
+    offset: int = 0,
 ) -> list[dict[str, Any]]:
     query = "SELECT * FROM runs"
     params: list[Any] = []
     if status:
         query += " WHERE status = ?"
         params.append(status)
-    query += " ORDER BY id DESC LIMIT ?"
-    params.append(limit)
+    query += " ORDER BY id DESC LIMIT ? OFFSET ?"
+    params.extend([limit, max(0, int(offset))])
     rows = conn.execute(query, params).fetchall()
     return [dict(row) for row in rows]
+
+
+def count_runs(conn: sqlite3.Connection, status: str | None = None) -> int:
+    query = "SELECT COUNT(*) FROM runs"
+    params: list[Any] = []
+    if status:
+        query += " WHERE status = ?"
+        params.append(status)
+    return int(conn.execute(query, params).fetchone()[0])
 
 
 def get_run(conn: sqlite3.Connection, run_id: int) -> dict[str, Any] | None:
