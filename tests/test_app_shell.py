@@ -175,6 +175,34 @@ def test_pdf_from_mime():
     assert ResumeTab._pdf_from_mime(empty) is None
 
 
+def test_resume_profiles(qapp, context, monkeypatch):
+    from PySide6.QtWidgets import QInputDialog, QMessageBox
+
+    window = MainWindow(context)
+    tab = window.resume_tab
+    tab.path_edit.setText("C:/docs/cv.pdf")
+    tab._path_committed()
+
+    monkeypatch.setattr(QInputDialog, "getText", lambda *args, **kwargs: ("Backend", True))
+    tab._save_profile()
+    assert tab.profile_combo.count() == 2
+    assert tab.profile_combo.currentData() is not None
+
+    tab.path_edit.setText("C:/other.pdf")
+    tab._path_committed()
+    assert tab.profile_combo.currentIndex() == 0
+
+    tab.profile_combo.setCurrentIndex(1)
+    assert context.settings.resume_path == "C:/docs/cv.pdf"
+
+    monkeypatch.setattr(
+        QMessageBox, "question", lambda *args, **kwargs: QMessageBox.StandardButton.Yes
+    )
+    tab._delete_profile()
+    assert tab.profile_combo.count() == 1
+    window.close()
+
+
 def test_run_tab_log_is_capped(qapp, context, monkeypatch):
     from app.widgets import run_tab as run_tab_module
 

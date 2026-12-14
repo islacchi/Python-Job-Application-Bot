@@ -135,6 +135,22 @@ def test_recover_orphaned_runs(conn):
     assert database.recover_orphaned_runs(conn) == 0
 
 
+def test_resume_profiles_crud(conn):
+    first = database.save_resume_profile(conn, "Backend", "C:/cv-backend.pdf")
+    second = database.save_resume_profile(conn, "Data", "C:/cv-data.pdf")
+    names = {profile["name"] for profile in database.list_resume_profiles(conn)}
+    assert names == {"Backend", "Data"}
+
+    # Saving the same name updates the path instead of duplicating.
+    assert database.save_resume_profile(conn, "Backend", "C:/cv-new.pdf") == first
+    profiles = {profile["id"]: profile for profile in database.list_resume_profiles(conn)}
+    assert profiles[first]["path"] == "C:/cv-new.pdf"
+    assert len(profiles) == 2
+
+    database.delete_resume_profile(conn, second)
+    assert [profile["name"] for profile in database.list_resume_profiles(conn)] == ["Backend"]
+
+
 def test_app_settings_defaults_and_roundtrip(conn, monkeypatch, tmp_path):
     monkeypatch.setenv("JOB_APPLY_BOT_PORTABLE", "0")
     monkeypatch.setenv("APPDATA", str(tmp_path))

@@ -17,7 +17,7 @@ from typing import Any
 
 from src.migrations import apply_migrations
 
-HISTORY_SCHEMA_VERSION = 1
+HISTORY_SCHEMA_VERSION = 2
 
 SCHEMA_STATEMENTS = [
     """
@@ -77,6 +77,22 @@ def _migration_1_initial(conn: sqlite3.Connection) -> None:
 
 
 HISTORY_MIGRATIONS = [_migration_1_initial]
+
+
+def _migration_2_resume_profiles(conn: sqlite3.Connection) -> None:
+    conn.execute(
+        """
+        CREATE TABLE IF NOT EXISTS resume_profiles (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            name TEXT NOT NULL UNIQUE,
+            path TEXT NOT NULL,
+            created_at TEXT NOT NULL
+        )
+        """
+    )
+
+
+HISTORY_MIGRATIONS.append(_migration_2_resume_profiles)
 
 
 def _utc_now_iso() -> str:
@@ -283,6 +299,34 @@ def run_counts(conn: sqlite3.Connection) -> dict[str, int]:
         """
     ).fetchone()
     return {"runs": int(row["runs"]), "items": int(row["items"])}
+
+
+# ---------------------------------------------------------------------------
+# Resume profiles
+# ---------------------------------------------------------------------------
+
+def list_resume_profiles(conn: sqlite3.Connection) -> list[dict[str, Any]]:
+    rows = conn.execute("SELECT * FROM resume_profiles ORDER BY name").fetchall()
+    return [dict(row) for row in rows]
+
+
+def save_resume_profile(conn: sqlite3.Connection, name: str, path: str) -> int:
+    """Create or update a profile by name and return its id."""
+    conn.execute(
+        """
+        INSERT INTO resume_profiles (name, path, created_at) VALUES (?, ?, ?)
+        ON CONFLICT(name) DO UPDATE SET path = excluded.path
+        """,
+        (name.strip(), str(path), _utc_now_iso()),
+    )
+    conn.commit()
+    row = conn.execute("SELECT id FROM resume_profiles WHERE name = ?", (name.strip(),)).fetchone()
+    return int(row["id"])
+
+
+def delete_resume_profile(conn: sqlite3.Connection, profile_id: int) -> None:
+    conn.execute("DELETE FROM resume_profiles WHERE id = ?", (profile_id,))
+    conn.commit()
 
 
 def recover_orphaned_runs(conn: sqlite3.Connection) -> int:

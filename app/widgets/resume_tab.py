@@ -7,9 +7,11 @@ from pathlib import Path
 from PySide6.QtCore import QThreadPool
 from PySide6.QtWidgets import (
     QCheckBox,
+    QComboBox,
     QFileDialog,
     QGroupBox,
     QHBoxLayout,
+    QInputDialog,
     QLabel,
     QLineEdit,
     QMessageBox,
@@ -19,6 +21,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from app import database
 from app.context import AppContext
 from app.workers import TaskWorker
 from src.db import init_db
@@ -60,6 +63,18 @@ class ResumeTab(QWidget):
         row.addWidget(self.browse_btn)
         file_layout.addLayout(row)
 
+        profile_row = QHBoxLayout()
+        profile_row.addWidget(QLabel("Profile:"))
+        self.profile_combo = QComboBox()
+        self.profile_combo.setToolTip("Switch between saved resume files")
+        self.save_profile_btn = QPushButton("Save as profile…")
+        self.delete_profile_btn = QPushButton("Delete profile")
+        self.delete_profile_btn.setProperty("danger", True)
+        profile_row.addWidget(self.profile_combo, 1)
+        profile_row.addWidget(self.save_profile_btn)
+        profile_row.addWidget(self.delete_profile_btn)
+        file_layout.addLayout(profile_row)
+
         controls = QHBoxLayout()
         self.force_ocr = QCheckBox("Force OCR (bypass cache)")
         self.force_ocr.setToolTip("Ignore the cached resume text and run Tesseract OCR again.")
@@ -90,18 +105,88 @@ class ResumeTab(QWidget):
         self.browse_btn.clicked.connect(self._browse)
         self.extract_btn.clicked.connect(self._extract)
         self.path_edit.editingFinished.connect(self._path_committed)
+        self.profile_combo.currentIndexChanged.connect(self._profile_selected)
+        self.save_profile_btn.clicked.connect(self._save_profile)
+        self.delete_profile_btn.clicked.connect(self._delete_profile)
         self.context.settingChanged.connect(self._on_setting_changed)
 
     # -- state ------------------------------------------------------------
     def _refresh_path(self) -> None:
         self.path_edit.setText(self.context.settings.resume_path)
+        self._refresh_profiles()
+
+    def _refresh_profiles(self) -> None:
+        self.profile_combo.blockSignals(True)
+        try:
+            self.profile_combo.clear()
+            self.profile_combo.addItem("Custom path", None)
+            for profile in database.list_resume_profiles(self.context.history):
+                self.profile_combo.addItem(profile["name"], profile["id"])
+            self._sync_profile_selection()
+        finally:
+            self.profile_combo.blockSignals(False)
+
+    def _sync_profile_selection(self) -> None:
+        current = self.path_edit.text().strip()
+        profiles = {
+            profile["id"]: profile["path"]
+            for profile in database.list_resume_profiles(self.context.history)
+        }
+        for index in range(self.profile_combo.count()):
+            profile_id = self.profile_combo.itemData(index)
+            if profile_id is not None and profiles.get(profile_id) == current:
+                self.profile_combo.setCurrentIndex(index)
+                return
+        self.profile_combo.setCurrentIndex(0)
+
+    def _profile_selected(self) -> None:
+        profile_id = self.profile_combo.currentData()
+        if profile_id is None:
+            return
+        for profile in database.list_resume_profiles(self.context.history):
+            if profile["id"] == profile_id:
+                self.path_edit.setText(profile["path"])
+                self.context.update_setting("resume_path", profile["path"])
+                return
+
+    def _save_profile(self) -> None:
+        path = self.path_edit.text().strip()
+        if not path:
+            QMessageBox.warning(self, "Resume profile", "Choose a resume PDF first.")
+            return
+        name, accepted = QInputDialog.getText(
+            self, "Save resume profile", "Profile name:", text=Path(path).stem
+        )
+        if not accepted or not name.strip():
+            return
+        database.save_resume_profile(self.context.history, name.strip(), path)
+        self._refresh_profiles()
+
+    def _delete_profile(self) -> None:
+        profile_id = self.profile_combo.currentData()
+        if profile_id is None:
+            QMessageBox.information(self, "Resume profile", "Select a saved profile first.")
+            return
+        answer = QMessageBox.question(
+            self, "Delete resume profile", "Delete the selected profile? The PDF is not touched."
+        )
+        if answer != QMessageBox.StandardButton.Yes:
+            return
+        database.delete_resume_profile(self.context.history, int(profile_id))
+        self._refresh_profiles()
 
     def _on_setting_changed(self, name: str) -> None:
         if name == "resume_path" and self.path_edit.text() != self.context.settings.resume_path:
             self.path_edit.setText(self.context.settings.resume_path)
+            self.profile_combo.blockSignals(True)
+            self._sync_profile_selection()
+            self.profile_combo.blockSignals(False)
 
     def _path_committed(self) -> None:
         self.context.update_setting("resume_path", self.path_edit.text().strip())
+        self.profile_combo.blockSignals(True)
+        self._sync_profile_selection()
+        self.profile_combo.blockSignals(False)
 
     # -- actions ----------------------------------------------------------
     def _browse(self) -> None:
