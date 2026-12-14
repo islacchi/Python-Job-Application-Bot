@@ -135,6 +135,22 @@ class RunTab(QWidget):
         checks.addStretch(1)
         config_layout.addLayout(checks)
 
+        throttle_row = QHBoxLayout()
+        throttle_row.addWidget(QLabel("Delay between emails:"))
+        self.delay_spin = QSpinBox()
+        self.delay_spin.setRange(0, 600)
+        self.delay_spin.setSuffix(" s")
+        self.delay_spin.setToolTip("Pause between sends to avoid Gmail rate limits.")
+        throttle_row.addWidget(self.delay_spin)
+        throttle_row.addWidget(QLabel("Daily send cap:"))
+        self.cap_spin = QSpinBox()
+        self.cap_spin.setRange(0, 1000)
+        self.cap_spin.setSpecialValueText("Unlimited")
+        self.cap_spin.setToolTip("Stop sending after this many emails today (0 = unlimited).")
+        throttle_row.addWidget(self.cap_spin)
+        throttle_row.addStretch(1)
+        config_layout.addLayout(throttle_row)
+
         actions = QHBoxLayout()
         self.start_btn = QPushButton("Start run")
         self.start_btn.setProperty("accent", True)
@@ -242,6 +258,12 @@ class RunTab(QWidget):
         self.delivery_combo.currentIndexChanged.connect(
             lambda: self.context.update_setting("delivery", self.delivery_combo.currentData())
         )
+        self.delay_spin.valueChanged.connect(
+            lambda value: self.context.update_setting("send_delay", int(value))
+        )
+        self.cap_spin.valueChanged.connect(
+            lambda value: self.context.update_setting("daily_send_cap", int(value))
+        )
         self.send_check.toggled.connect(self._on_send_toggled)
         self.start_btn.clicked.connect(self.start_run)
         self.stop_btn.clicked.connect(self.stop_run)
@@ -260,6 +282,8 @@ class RunTab(QWidget):
         self.score_spin.setValue(settings.min_score)
         index = self.delivery_combo.findData(settings.delivery)
         self.delivery_combo.setCurrentIndex(index if index >= 0 else 0)
+        self.delay_spin.setValue(settings.send_delay)
+        self.cap_spin.setValue(settings.daily_send_cap)
 
     def _on_setting_changed(self, name: str) -> None:
         if name == "resume_path":
@@ -274,6 +298,10 @@ class RunTab(QWidget):
             index = self.delivery_combo.findData(self.context.settings.delivery)
             if index >= 0:
                 self.delivery_combo.setCurrentIndex(index)
+        elif name == "send_delay":
+            self.delay_spin.setValue(self.context.settings.send_delay)
+        elif name == "daily_send_cap":
+            self.cap_spin.setValue(self.context.settings.daily_send_cap)
 
     def _effective_delivery(self) -> str:
         choice = self.delivery_combo.currentData() or "auto"
@@ -355,6 +383,8 @@ class RunTab(QWidget):
             self.send_check,
             self.review_check,
             self.force_ocr_check,
+            self.delay_spin,
+            self.cap_spin,
         ):
             widget.setEnabled(not running)
 
@@ -437,6 +467,8 @@ class RunTab(QWidget):
             model=model or None,
             delivery=delivery,
             gmail_token_path=str(token_path),
+            send_delay=float(self.delay_spin.value()),
+            max_sends_per_day=int(self.cap_spin.value()),
         )
         self._run_id = database.start_run(
             self.context.history,

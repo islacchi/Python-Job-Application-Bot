@@ -221,3 +221,19 @@ def application_status_counts(conn: sqlite3.Connection) -> dict[str, int]:
         "SELECT status, COUNT(*) AS count FROM applications GROUP BY status"
     ).fetchall()
     return {row["status"]: int(row["count"]) for row in rows}
+
+
+def local_day_start_iso() -> str:
+    """UTC ISO timestamp for local midnight (for daily send limits)."""
+    now = datetime.now().astimezone()
+    start = now.replace(hour=0, minute=0, second=0, microsecond=0)
+    return start.astimezone(timezone.utc).isoformat()
+
+
+def count_sent_since(conn: sqlite3.Connection, since_iso: str) -> int:
+    """Count application records marked sent at or after ``since_iso``."""
+    row = conn.execute(
+        "SELECT COUNT(*) FROM applications WHERE status = 'sent' AND applied_at >= ?",
+        (since_iso,),
+    ).fetchone()
+    return int(row[0])

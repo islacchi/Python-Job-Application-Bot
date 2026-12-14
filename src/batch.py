@@ -15,7 +15,13 @@ from pathlib import Path
 from threading import Event
 from typing import Any, Optional
 
-from src.db import init_db, is_already_sent, log_application
+from src.db import (
+    count_sent_since,
+    init_db,
+    is_already_sent,
+    local_day_start_iso,
+    log_application,
+)
 from src.llm_matcher import evaluate_job, resolve_model
 from src.mailer import send_email
 from src.resume_parser import extract_text_from_pdf
@@ -35,6 +41,8 @@ class RunOptions:
     model: Optional[str] = None
     delivery: str = "smtp"  # "smtp" or "gmail_api"
     gmail_token_path: Optional[str] = None
+    send_delay: float = 0.0
+    max_sends_per_day: int = 0  # 0 = unlimited
 
 
 @dataclass
@@ -132,6 +140,12 @@ def _notify(callbacks: BatchCallbacks, method: str, *args: Any) -> Any:
     if handler is None:
         return None
     return handler(*args)
+
+
+def _throttle_wait(cancel: Event, seconds: float) -> None:
+    """Sleep between sends while staying responsive to cancellation."""
+    if seconds > 0:
+        cancel.wait(seconds)
 
 
 def run_batch(
@@ -266,6 +280,23 @@ def run_batch(
 
             if options.send:
                 try:
+                    if options.max_sends_per_day > 0:
+                        sent_today = count_sent_since(conn, local_day_start_iso())
+                        if sent_today >= options.max_sends_per_day:
+                            _notify(
+                                callbacks,
+                                "log",
+                                f"[cap] Daily send cap reached "
+                                f"({options.max_sends_per_day}); stopping.",
+                                "warning",
+                            )
+                            summary.cancelled = True
+                            break
+                    if summary.sent > 0:
+                        _throttle_wait(cancel, options.send_delay)
+                        if cancel.is_set():
+                            summary.cancelled = True
+                            break
                     sender = (os.environ.get("GMAIL_ADDRESS") or "").strip()
                     if options.delivery == "gmail_api":
                         from src.gmail_api import (

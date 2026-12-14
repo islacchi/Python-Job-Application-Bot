@@ -71,6 +71,18 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         default=os.environ.get("GMAIL_TOKEN_PATH"),
         help="Path to the Gmail API OAuth token JSON (default: GMAIL_TOKEN_PATH).",
     )
+    parser.add_argument(
+        "--send-delay",
+        type=float,
+        default=0.0,
+        help="Seconds to wait between sends (default: 0).",
+    )
+    parser.add_argument(
+        "--max-sends-per-day",
+        type=int,
+        default=0,
+        help="Stop sending after this many emails today (default: 0 = unlimited).",
+    )
     return parser.parse_args(argv)
 
 
@@ -160,6 +172,8 @@ def main(argv: list[str] | None = None) -> int:
         model=args.model,
         delivery="gmail_api" if args.gmail_api else "smtp",
         gmail_token_path=args.gmail_token,
+        send_delay=max(0.0, float(args.send_delay)),
+        max_sends_per_day=max(0, int(args.max_sends_per_day)),
     )
 
     try:

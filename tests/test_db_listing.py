@@ -2,7 +2,14 @@
 
 from __future__ import annotations
 
-from src.db import application_status_counts, init_db, list_applications, log_application
+from src.db import (
+    application_status_counts,
+    count_sent_since,
+    init_db,
+    list_applications,
+    local_day_start_iso,
+    log_application,
+)
 
 
 def seed(conn) -> None:
@@ -76,3 +83,50 @@ def test_application_status_counts(tmp_path):
     seed(conn)
     assert application_status_counts(conn) == {"sent": 1, "dry_run": 1, "skipped": 1}
     conn.close()
+
+
+def test_count_sent_since(tmp_path):
+    conn = init_db(tmp_path / "applications.db")
+    log_application(
+        conn,
+        company="Old",
+        role="Dev",
+        recipient_email="old@example.com",
+        fit_score=70,
+        subject="S",
+        body="B",
+        status="sent",
+        applied_at="2026-01-01T00:00:00+00:00",
+    )
+    log_application(
+        conn,
+        company="New",
+        role="Dev",
+        recipient_email="new@example.com",
+        fit_score=70,
+        subject="S",
+        body="B",
+        status="sent",
+        applied_at="2026-06-01T00:00:00+00:00",
+    )
+    log_application(
+        conn,
+        company="Draft",
+        role="Dev",
+        recipient_email="draft@example.com",
+        fit_score=70,
+        subject="S",
+        body="B",
+        status="dry_run",
+        applied_at="2026-06-01T00:00:00+00:00",
+    )
+    assert count_sent_since(conn, "2026-05-01T00:00:00+00:00") == 1
+    assert count_sent_since(conn, "2025-01-01T00:00:00+00:00") == 2
+    conn.close()
+
+
+def test_local_day_start_is_timezone_aware():
+    from datetime import datetime
+
+    parsed = datetime.fromisoformat(local_day_start_iso())
+    assert parsed.utcoffset() is not None

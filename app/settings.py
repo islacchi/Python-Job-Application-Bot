@@ -55,6 +55,8 @@ class AppSettings:
     delivery: str = "auto"  # auto | gmail_api | smtp
     gmail_client_secret: str = field(default_factory=_default_client_secret)
     theme: str = "dark"  # dark | light
+    send_delay: int = 5  # seconds between emails
+    daily_send_cap: int = 0  # 0 = unlimited
 
     @classmethod
     def load(cls, conn: sqlite3.Connection) -> "AppSettings":
@@ -71,6 +73,13 @@ class AppSettings:
                     values[item.name] = max(1, min(100, int(raw)))
                 except ValueError:
                     continue
+            elif item.name in {"send_delay", "daily_send_cap"}:
+                try:
+                    value = max(0, int(raw))
+                except ValueError:
+                    continue
+                limit = 600 if item.name == "send_delay" else 1000
+                values[item.name] = min(limit, value)
             elif item.name == "model":
                 if not raw.strip() or is_retired_model(raw):
                     values[item.name] = _default_model()

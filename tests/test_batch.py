@@ -279,6 +279,40 @@ def test_run_batch_dry_run_log_failure(tmp_path, fake_pipeline):
     assert "Failed to log" in callbacks.outcomes[0].error
 
 
+def test_run_batch_send_delay_between_messages(tmp_path, fake_pipeline, monkeypatch):
+    monkeypatch.setenv("GMAIL_ADDRESS", "me@gmail.com")
+    monkeypatch.setenv("GMAIL_APP_PASSWORD", "secret")
+    waits = []
+    monkeypatch.setattr(
+        batch, "_throttle_wait", lambda cancel, seconds: waits.append(seconds)
+    )
+    options = make_options(tmp_path, send=True, send_delay=3.0)
+    Path(options.csv_path).write_text(
+        CSV_HEADER + "Acme,Dev,hr@acme.test,D\nBeta,QA,qa@beta.test,D2\n",
+        encoding="utf-8",
+    )
+    summary = run_batch(options)
+    assert summary.sent == 2
+    assert waits == [3.0]
+
+
+def test_run_batch_daily_send_cap(tmp_path, fake_pipeline, monkeypatch):
+    monkeypatch.setenv("GMAIL_ADDRESS", "me@gmail.com")
+    monkeypatch.setenv("GMAIL_APP_PASSWORD", "secret")
+    counts = iter([0, 1])
+    monkeypatch.setattr(batch, "count_sent_since", lambda conn, since: next(counts))
+    options = make_options(tmp_path, send=True, max_sends_per_day=1)
+    Path(options.csv_path).write_text(
+        CSV_HEADER + "Acme,Dev,hr@acme.test,D\nBeta,QA,qa@beta.test,D2\n",
+        encoding="utf-8",
+    )
+    callbacks = RecordingCallbacks()
+    summary = run_batch(options, callbacks)
+    assert summary.sent == 1
+    assert summary.cancelled
+    assert any("Daily send cap" in message for _, message in callbacks.logs)
+
+
 def test_run_batch_interactive_skip_and_quit(tmp_path, fake_pipeline):
     callbacks = RecordingCallbacks()
     callbacks.decisions = ["skip"]

@@ -163,3 +163,23 @@ def test_app_settings_theme_roundtrip(conn):
 def test_app_settings_rejects_invalid_theme(conn):
     database.set_setting(conn, "app.theme", "neon")
     assert AppSettings.load(conn).theme == "dark"
+
+
+def test_app_settings_throttle_roundtrip(conn):
+    settings = AppSettings.load(conn)
+    assert settings.send_delay == 5
+    assert settings.daily_send_cap == 0
+    settings.send_delay = 12
+    settings.daily_send_cap = 30
+    settings.save(conn)
+    loaded = AppSettings.load(conn)
+    assert loaded.send_delay == 12
+    assert loaded.daily_send_cap == 30
+
+
+def test_app_settings_clamps_throttle(conn):
+    database.set_setting(conn, "app.send_delay", "9999")
+    database.set_setting(conn, "app.daily_send_cap", "-5")
+    settings = AppSettings.load(conn)
+    assert settings.send_delay == 600
+    assert settings.daily_send_cap == 0
