@@ -10,7 +10,33 @@ import json
 import os
 from typing import Any
 
-DEFAULT_MODEL = os.environ.get("GEMINI_MODEL", "gemini-2.5-flash")
+RECOMMENDED_MODEL = "gemini-3.5-flash-lite"
+
+# Models retired by Google. Saved settings pointing at these are migrated to
+# RECOMMENDED_MODEL instead of failing with a 404 on every job.
+RETIRED_MODELS = frozenset({"gemini-2.5-flash"})
+
+
+def normalize_model_name(name: str | None) -> str:
+    return (name or "").strip().removeprefix("models/").strip()
+
+
+def is_retired_model(name: str | None) -> bool:
+    return normalize_model_name(name) in RETIRED_MODELS
+
+
+def resolve_model(model: str | None = None) -> str:
+    """Pick the model to use: explicit value, then GEMINI_MODEL, then recommended."""
+    explicit = (model or "").strip()
+    if explicit:
+        return explicit
+    env_model = (os.environ.get("GEMINI_MODEL") or "").strip()
+    if env_model and not is_retired_model(env_model):
+        return env_model
+    return RECOMMENDED_MODEL
+
+
+DEFAULT_MODEL = RECOMMENDED_MODEL
 
 
 def _get_client(api_key: str | None = None):
@@ -160,7 +186,7 @@ def evaluate_job(
 
     client = _get_client(api_key=api_key)
     prompt = _build_prompt(resume_text, job)
-    model_name = model or os.environ.get("GEMINI_MODEL") or DEFAULT_MODEL
+    model_name = resolve_model(model)
 
     # Build config compatible with google-genai SDK.
     config: Any
@@ -174,11 +200,22 @@ def evaluate_job(
     except Exception:
         config = {"response_mime_type": "application/json", "temperature": 0.2}
 
-    response = client.models.generate_content(
-        model=model_name,
-        contents=prompt,
-        config=config,
-    )
+    try:
+        response = client.models.generate_content(
+            model=model_name,
+            contents=prompt,
+            config=config,
+        )
+    except Exception as exc:  # noqa: BLE001 - re-raised with actionable context
+        message = str(exc)
+        lowered = message.lower()
+        if "not_found" in lowered or "404" in message or "no longer available" in lowered:
+            raise RuntimeError(
+                f"Gemini model '{model_name}' is unavailable for this API key. "
+                f"Choose another model in Settings (recommended: {RECOMMENDED_MODEL}) "
+                f"or pass --model. API said: {message}"
+            ) from exc
+        raise
 
     raw_text = _strip_code_fences(_extract_response_text(response))
     try:

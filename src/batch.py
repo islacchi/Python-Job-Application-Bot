@@ -16,7 +16,7 @@ from threading import Event
 from typing import Any, Optional
 
 from src.db import init_db, is_already_sent, log_application
-from src.llm_matcher import evaluate_job
+from src.llm_matcher import evaluate_job, resolve_model
 from src.mailer import send_email
 from src.resume_parser import extract_text_from_pdf
 
@@ -171,7 +171,7 @@ def run_batch(
             "log",
             f"Mode: {'SEND' if options.send else 'DRY-RUN'} | min_score={options.min_score}"
             f" | interactive={options.interactive}"
-            f" | model={options.model or os.environ.get('GEMINI_MODEL', 'default')}",
+            f" | model={resolve_model(options.model)}",
         )
 
         total = len(jobs)

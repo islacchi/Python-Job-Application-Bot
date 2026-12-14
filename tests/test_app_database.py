@@ -135,3 +135,18 @@ def test_app_settings_ignores_invalid_min_score(conn):
     assert AppSettings.load(conn).min_score == 70
     database.set_setting(conn, "app.min_score", "500")
     assert AppSettings.load(conn).min_score == 100
+
+
+def test_app_settings_migrates_retired_model(conn, monkeypatch):
+    from src.llm_matcher import RECOMMENDED_MODEL
+
+    monkeypatch.setenv("GEMINI_MODEL", "")
+    database.set_setting(conn, "app.model", "gemini-2.5-flash")
+    assert AppSettings.load(conn).model == RECOMMENDED_MODEL
+    assert database.get_setting(conn, "app.model") == RECOMMENDED_MODEL
+
+
+def test_app_settings_keeps_custom_model(conn, monkeypatch):
+    monkeypatch.setenv("GEMINI_MODEL", "")
+    database.set_setting(conn, "app.model", "gemini-custom")
+    assert AppSettings.load(conn).model == "gemini-custom"

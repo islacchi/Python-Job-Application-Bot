@@ -1,8 +1,15 @@
 import json
+import os
 import unittest
 from unittest import mock
 
-from src.llm_matcher import evaluate_job, validate_match_result
+from src.llm_matcher import (
+    RECOMMENDED_MODEL,
+    evaluate_job,
+    is_retired_model,
+    resolve_model,
+    validate_match_result,
+)
 
 
 class TestLLMMatcher(unittest.TestCase):
@@ -59,7 +66,9 @@ class TestLLMMatcher(unittest.TestCase):
             "role": "Backend Automation Developer",
             "job_description": "Build Python automation.",
         }
-        with mock.patch("src.llm_matcher._get_client", return_value=fake_client):
+        with mock.patch("src.llm_matcher._get_client", return_value=fake_client), mock.patch.dict(
+            os.environ, {"GEMINI_MODEL": ""}
+        ):
             result = evaluate_job("Resume text with Python and automation", job, api_key="test-key")
 
         self.assertEqual(result["applicant_name"], "Jane Doe")
@@ -67,7 +76,7 @@ class TestLLMMatcher(unittest.TestCase):
         self.assertEqual(result["matched_skills"], ["Python", "Automation"])
         fake_client.models.generate_content.assert_called_once()
         _, kwargs = fake_client.models.generate_content.call_args
-        self.assertEqual(kwargs["model"], "gemini-2.5-flash")
+        self.assertEqual(kwargs["model"], RECOMMENDED_MODEL)
         # ensure resume text and job details were passed
         contents = kwargs["contents"]
         self.assertIn("Resume text with Python and automation", contents)
@@ -78,6 +87,35 @@ class TestLLMMatcher(unittest.TestCase):
         if mime is None and isinstance(config, dict):
             mime = config.get("response_mime_type")
         self.assertEqual(mime, "application/json")
+
+    def test_retired_model_detection(self):
+        self.assertTrue(is_retired_model("gemini-2.5-flash"))
+        self.assertTrue(is_retired_model("models/gemini-2.5-flash"))
+        self.assertFalse(is_retired_model("gemini-3.5-flash-lite"))
+        self.assertFalse(is_retired_model(None))
+
+    def test_resolve_model_precedence(self):
+        with mock.patch.dict(os.environ, {}, clear=True):
+            self.assertEqual(resolve_model(), RECOMMENDED_MODEL)
+            self.assertEqual(resolve_model("custom-model"), "custom-model")
+        with mock.patch.dict(os.environ, {"GEMINI_MODEL": "env-model"}):
+            self.assertEqual(resolve_model(), "env-model")
+        with mock.patch.dict(os.environ, {"GEMINI_MODEL": "gemini-2.5-flash"}):
+            self.assertEqual(resolve_model(), RECOMMENDED_MODEL)
+
+    def test_evaluate_job_wraps_model_not_found(self):
+        fake_client = mock.Mock()
+        fake_client.models.generate_content.side_effect = RuntimeError(
+            "404 NOT_FOUND: model is no longer available"
+        )
+        job = {"company": "Acme", "role": "Dev", "job_description": "Build."}
+        with mock.patch("src.llm_matcher._get_client", return_value=fake_client):
+            with self.assertRaises(RuntimeError) as ctx:
+                evaluate_job("Resume text", job, model="retired-model")
+        message = str(ctx.exception)
+        self.assertIn("retired-model", message)
+        self.assertIn(RECOMMENDED_MODEL, message)
+        self.assertIn("Settings", message)
 
 
 if __name__ == "__main__":

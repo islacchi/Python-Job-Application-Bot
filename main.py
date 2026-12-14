@@ -8,6 +8,7 @@ import sys
 from pathlib import Path
 
 from src.batch import BatchCallbacks, RunOptions, run_batch
+from src.llm_matcher import RECOMMENDED_MODEL
 from src.resume_parser import OCRDependencyError
 
 
@@ -54,8 +55,11 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     )
     parser.add_argument(
         "--model",
-        default=os.environ.get("GEMINI_MODEL", "gemini-2.5-flash"),
-        help="Gemini model name (default: gemini-2.5-flash, or GEMINI_MODEL env var)",
+        default=None,
+        help=(
+            "Gemini model name "
+            f"(default: GEMINI_MODEL env var or {RECOMMENDED_MODEL})"
+        ),
     )
     return parser.parse_args(argv)
 

@@ -36,6 +36,7 @@ from app.context import AppContext
 from app.widgets.draft_dialog import DraftDialog
 from app.workers import BatchWorker
 from src.batch import JobOutcome, RunOptions, RunSummary
+from src.llm_matcher import RECOMMENDED_MODEL
 
 MAX_LOG_BLOCKS = 2000
 
@@ -117,7 +118,7 @@ class RunTab(QWidget):
         options_row = QHBoxLayout()
         options_row.addWidget(QLabel("Model:"))
         self.model_edit = QLineEdit()
-        self.model_edit.setPlaceholderText("gemini-2.5-flash")
+        self.model_edit.setPlaceholderText(RECOMMENDED_MODEL)
         options_row.addWidget(self.model_edit, 1)
         options_row.addWidget(QLabel("Min score:"))
         self.score_spin = QSpinBox()

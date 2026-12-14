@@ -309,7 +309,7 @@ The app picks these up automatically when present (otherwise install Tesseract/P
 - `--interactive`: Prompt `[s]end / [k]ip / [q]uit` for each qualifying draft
 - `--force-ocr`: Bypass cache and force Tesseract OCR extraction
 - `--db <path>`: SQLite DB path (default: `data/applications.db`)
-- `--model <name>`: Gemini model name (default: `gemini-2.5-flash`, or `GEMINI_MODEL`)
+- `--model <name>`: Gemini model name (default: `GEMINI_MODEL` env var or `gemini-3.5-flash-lite`)
 
 ## Data, caching, and deduplication
 
@@ -328,7 +328,7 @@ Behavior:
 ## Troubleshooting
 
 - **`GEMINI_API_KEY is missing`**: create `.env` and set `GEMINI_API_KEY`.
-- **Gemini `404 NOT_FOUND` / model unavailable**: run with `--model <available-model>` or set `GEMINI_MODEL` in `.env`.
+- **Gemini `404 NOT_FOUND` / model unavailable**: the model may have been retired. Pick another model in Settings (desktop) or with `--model`; `gemini-3.5-flash-lite` is the current default. Retired saved values are migrated automatically.
 - **`--send requires GMAIL_ADDRESS and GMAIL_APP_PASSWORD`**: add Gmail credentials to `.env` (App Password required).
 - **Tesseract/Poppler error during OCR**: install the missing dependency and ensure it’s on PATH (or set `POPPLER_PATH`).
 - **No text extracted / poor extraction**: try `--force-ocr` (for scanned PDFs) and confirm Tesseract/Poppler are installed.

@@ -27,6 +27,7 @@ from app import paths
 from app.context import AppContext
 from app.envfile import update_env_file
 from app.settings import AppSettings
+from src.llm_matcher import RECOMMENDED_MODEL
 
 
 class SettingsTab(QWidget):
@@ -66,7 +67,7 @@ class SettingsTab(QWidget):
         self.db_btn = QPushButton("Browse…")
         paths_form.addRow("Applications DB:", self._with_button(self.db_edit, self.db_btn))
         self.model_edit = QLineEdit()
-        self.model_edit.setPlaceholderText("gemini-2.5-flash")
+        self.model_edit.setPlaceholderText(RECOMMENDED_MODEL)
         paths_form.addRow("Gemini model:", self.model_edit)
         self.score_spin = QSpinBox()
         self.score_spin.setRange(1, 100)
