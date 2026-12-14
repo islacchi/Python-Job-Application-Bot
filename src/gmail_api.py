@@ -74,7 +74,11 @@ def connect(
         port=port, open_browser=True, timeout_seconds=timeout_seconds
     )
     save_credentials(credentials, token_path)
-    return get_account_email(credentials)
+    try:
+        return get_account_email(credentials)
+    except GmailAPIError:
+        # gmail.send alone cannot read the profile; the token is still usable.
+        return ""
 
 
 def disconnect(token_path: str | Path) -> None:

@@ -367,12 +367,15 @@ class SettingsTab(QWidget):
 
     def _on_gmail_connected(self, account: object) -> None:
         address = str(account or "")
-        database.set_setting(self.context.history, "gmail.account", address)
-        if address and not (os.environ.get("GMAIL_ADDRESS") or "").strip():
-            self.gmail_edit.setText(address)
-            os.environ["GMAIL_ADDRESS"] = address
-            update_env_file(paths.env_file_path(), {"GMAIL_ADDRESS": address})
-        self.status_label.setText(f"Gmail connected as {address}.")
+        if address:
+            database.set_setting(self.context.history, "gmail.account", address)
+            if not (os.environ.get("GMAIL_ADDRESS") or "").strip():
+                self.gmail_edit.setText(address)
+                os.environ["GMAIL_ADDRESS"] = address
+                update_env_file(paths.env_file_path(), {"GMAIL_ADDRESS": address})
+            self.status_label.setText(f"Gmail connected as {address}.")
+        else:
+            self.status_label.setText("Gmail connected. Token saved.")
         self._refresh_gmail_status()
 
     def _on_gmail_connect_error(self, message: str) -> None:

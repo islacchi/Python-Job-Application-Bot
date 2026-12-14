@@ -119,6 +119,33 @@ def test_connect_saves_credentials_and_returns_account(tmp_path, monkeypatch):
     assert token.read_text(encoding="utf-8") == '{"token": "x"}'
 
 
+def test_connect_tolerates_unreadable_profile(tmp_path, monkeypatch):
+    class FakeCredentials:
+        def to_json(self):
+            return '{"token": "x"}'
+
+    class FakeFlow:
+        @classmethod
+        def from_client_secrets_file(cls, path, scopes):
+            return cls()
+
+        def run_local_server(self, port=0, open_browser=True, timeout_seconds=None):
+            return FakeCredentials()
+
+    def fail_profile(credentials):
+        raise gmail_api.GmailAPIError("insufficient scopes")
+
+    monkeypatch.setattr("google_auth_oauthlib.flow.InstalledAppFlow", FakeFlow)
+    monkeypatch.setattr(gmail_api, "get_account_email", fail_profile)
+
+    secret = tmp_path / "client_secret.json"
+    secret.write_text("{}", encoding="utf-8")
+    token = tmp_path / "token.json"
+
+    assert gmail_api.connect(secret, token) == ""
+    assert token.exists()
+
+
 def test_connect_requires_client_secret(tmp_path):
     with pytest.raises(FileNotFoundError):
         gmail_api.connect(tmp_path / "missing.json", tmp_path / "token.json")
