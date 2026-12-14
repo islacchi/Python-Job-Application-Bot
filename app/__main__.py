@@ -2,20 +2,71 @@
 
 from __future__ import annotations
 
+import logging
 import sys
 
-from PySide6.QtWidgets import QApplication
+from PySide6.QtCore import QObject, Signal, Slot, qInstallMessageHandler
+from PySide6.QtWidgets import QApplication, QMessageBox
 
 from app import database, paths
 from app.context import AppContext
+from app.logging_setup import (
+    StreamToLogger,
+    get_logger,
+    install_exception_hooks,
+    log_file,
+    setup_logging,
+)
 from app.main_window import MainWindow
 from app.settings import AppSettings
 from app.theme import apply_theme
 from app.version import APP_NAME, __version__
 
 
+class CrashReporter(QObject):
+    """Bridge a crash from any thread to a dialog on the GUI thread."""
+
+    crashed = Signal(str, str)
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.crashed.connect(self._show)
+
+    def report(self, title: str, details: str) -> None:
+        self.crashed.emit(title, details)
+
+    @Slot(str, str)
+    def _show(self, title: str, details: str) -> None:
+        lines = [line for line in details.strip().splitlines() if line.strip()]
+        summary = lines[-1] if lines else "Unknown error"
+        QMessageBox.critical(
+            None,
+            title,
+            f"{summary}\n\nDetails were written to:\n{log_file()}",
+        )
+
+
+def _qt_message_handler(mode, context, message: str) -> None:
+    logger = get_logger("qt")
+    name = getattr(mode, "name", str(mode)).lower()
+    if "critical" in name or "fatal" in name or "error" in name:
+        logger.error(message)
+    elif "warning" in name:
+        logger.warning(message)
+    else:
+        logger.debug(message)
+
+
 def main(argv: list[str] | None = None) -> int:
     argv = list(sys.argv if argv is None else argv)
+
+    setup_logging()
+    install_exception_hooks()
+    if getattr(sys, "frozen", False):
+        root_logger = get_logger()
+        sys.stdout = StreamToLogger(root_logger, logging.INFO)
+        sys.stderr = StreamToLogger(root_logger, logging.ERROR)
+    qInstallMessageHandler(_qt_message_handler)
 
     try:
         from dotenv import load_dotenv
@@ -38,6 +89,9 @@ def main(argv: list[str] | None = None) -> int:
     app.setApplicationVersion(__version__)
     app.setOrganizationName("JobApplyBot")
 
+    reporter = CrashReporter()
+    install_exception_hooks(reporter.report)
+
     paths.ensure_app_data_dir()
     history = database.init_history_db(paths.history_db_path())
     try:
@@ -46,8 +100,10 @@ def main(argv: list[str] | None = None) -> int:
         context = AppContext(settings, history)
         window = MainWindow(context)
         window.show()
+        get_logger("app").info("Started %s %s", APP_NAME, __version__)
         return app.exec()
     finally:
+        get_logger("app").info("Exited %s %s", APP_NAME, __version__)
         history.close()
 
 
