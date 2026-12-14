@@ -211,11 +211,26 @@ class TestLLMMatcher(unittest.TestCase):
         base = cache_key("resume text", job, "model-a")
         self.assertEqual(base, cache_key("resume text", dict(job), "model-a"))
         self.assertEqual(base, cache_key("resume text", job, "models/model-a"))
+        self.assertEqual(
+            base, cache_key("resume text", job, "model-a", tone="professional", length="medium")
+        )
         self.assertNotEqual(base, cache_key("resume text", job, "model-b"))
+        self.assertNotEqual(base, cache_key("resume text", job, "model-a", tone="friendly"))
+        self.assertNotEqual(base, cache_key("resume text", job, "model-a", length="detailed"))
         self.assertNotEqual(
             base, cache_key("resume text", dict(job, job_description="Other"), "model-a")
         )
         self.assertNotEqual(base, cache_key("other resume", job, "model-a"))
+
+    def test_prompt_uses_tone_and_length(self):
+        job = {"company": "Acme", "role": "Dev", "job_description": "Build"}
+        prompt = _build_prompt("resume", job, tone="friendly", length="short")
+        self.assertIn("warm and friendly", prompt)
+        self.assertIn("under 100 words", prompt)
+
+        fallback = _build_prompt("resume", job, tone="bogus", length="bogus")
+        self.assertIn("professional and direct", fallback)
+        self.assertIn("under 180 words", fallback)
 
 
 if __name__ == "__main__":

@@ -7,7 +7,12 @@ import sqlite3
 from dataclasses import dataclass, field, fields
 
 from app import database, paths
-from src.llm_matcher import RECOMMENDED_MODEL, is_retired_model
+from src.llm_matcher import (
+    LENGTH_CHOICES,
+    RECOMMENDED_MODEL,
+    TONE_CHOICES,
+    is_retired_model,
+)
 
 
 def _default_model() -> str:
@@ -58,6 +63,8 @@ class AppSettings:
     send_delay: int = 5  # seconds between emails
     daily_send_cap: int = 0  # 0 = unlimited
     evaluate_workers: int = 1  # concurrent Gemini evaluations (1-5)
+    cover_tone: str = "professional"
+    cover_length: str = "medium"
 
     @classmethod
     def load(cls, conn: sqlite3.Connection) -> AppSettings:
@@ -95,6 +102,10 @@ class AppSettings:
                 values[item.name] = raw if raw in DELIVERY_CHOICES else defaults.delivery
             elif item.name == "theme":
                 values[item.name] = raw if raw in THEME_CHOICES else defaults.theme
+            elif item.name == "cover_tone":
+                values[item.name] = raw if raw in TONE_CHOICES else defaults.cover_tone
+            elif item.name == "cover_length":
+                values[item.name] = raw if raw in LENGTH_CHOICES else defaults.cover_length
             else:
                 values[item.name] = raw
         settings = cls(

@@ -41,12 +41,14 @@ def fake_pipeline(monkeypatch):
         "send_error": None,
         "log_error": None,
         "results": {},
+        "evaluate_calls": [],
     }
 
     def fake_extract(path, conn=None, force_ocr=False, min_chars=100):
         return "Jane Doe\nPython developer", "pypdf"
 
-    def fake_evaluate(resume_text, job, model=None):
+    def fake_evaluate(resume_text, job, model=None, tone=None, length=None):
+        state["evaluate_calls"].append({"model": model, "tone": tone, "length": length})
         if state["evaluate_error"]:
             raise state["evaluate_error"]
         default = {
@@ -338,13 +340,20 @@ def test_run_batch_daily_send_cap(tmp_path, fake_pipeline, monkeypatch):
     assert any("Daily send cap" in message for _, message in callbacks.logs)
 
 
+def test_run_batch_passes_cover_style(tmp_path, fake_pipeline):
+    run_batch(make_options(tmp_path, cover_tone="friendly", cover_length="short"))
+    call = fake_pipeline["evaluate_calls"][0]
+    assert call["tone"] == "friendly"
+    assert call["length"] == "short"
+
+
 def test_run_batch_reuses_llm_cache(tmp_path, fake_pipeline, monkeypatch):
     from src.db import init_db as real_init_db
 
     monkeypatch.setattr(batch, "init_db", real_init_db)
     calls = []
 
-    def counting_evaluate(resume_text, job, model=None):
+    def counting_evaluate(resume_text, job, model=None, tone=None, length=None):
         calls.append(job["hr_email"])
         return {
             "applicant_name": "Jane",
@@ -370,7 +379,7 @@ def test_run_batch_parallel_evaluation(tmp_path, fake_pipeline, monkeypatch):
     lock = threading.Lock()
     state = {"active": 0, "peak": 0}
 
-    def slow_evaluate(resume_text, job, model=None):
+    def slow_evaluate(resume_text, job, model=None, tone=None, length=None):
         with lock:
             state["active"] += 1
             state["peak"] = max(state["peak"], state["active"])
@@ -406,7 +415,7 @@ def test_run_batch_sequential_by_default(tmp_path, fake_pipeline, monkeypatch):
     lock = threading.Lock()
     state = {"active": 0, "peak": 0}
 
-    def slow_evaluate(resume_text, job, model=None):
+    def slow_evaluate(resume_text, job, model=None, tone=None, length=None):
         with lock:
             state["active"] += 1
             state["peak"] = max(state["peak"], state["active"])

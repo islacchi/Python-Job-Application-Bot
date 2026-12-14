@@ -30,7 +30,14 @@ from src.db import (
 )
 from src.errors import classify_exception
 from src.fsutil import atomic_write_text
-from src.llm_matcher import cache_key, evaluate_job, resolve_model, validate_match_result
+from src.llm_matcher import (
+    DEFAULT_LENGTH,
+    DEFAULT_TONE,
+    cache_key,
+    evaluate_job,
+    resolve_model,
+    validate_match_result,
+)
 from src.mailer import send_email
 from src.resume_parser import extract_text_from_pdf
 
@@ -52,6 +59,8 @@ class RunOptions:
     send_delay: float = 0.0
     max_sends_per_day: int = 0  # 0 = unlimited
     evaluate_workers: int = 1  # concurrent Gemini evaluations (1 = sequential)
+    cover_tone: str = DEFAULT_TONE
+    cover_length: str = DEFAULT_LENGTH
 
 
 @dataclass
@@ -235,7 +244,13 @@ def run_batch(
             if is_already_sent(conn, recipient):
                 prepared.already_sent = True
                 return prepared
-            prepared.cache_key = cache_key(resume_text, job, model_name)
+            prepared.cache_key = cache_key(
+                resume_text,
+                job,
+                model_name,
+                options.cover_tone,
+                options.cover_length,
+            )
             cached = get_llm_cache(conn, prepared.cache_key)
             if cached:
                 try:
@@ -274,6 +289,8 @@ def run_batch(
                                 resume_text,
                                 jobs[next_submit],
                                 model=options.model,
+                                tone=options.cover_tone,
+                                length=options.cover_length,
                             )
                             pending[future] = (next_submit, prepared)
                         next_submit += 1

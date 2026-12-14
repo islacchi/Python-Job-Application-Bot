@@ -230,3 +230,21 @@ def test_app_settings_worker_roundtrip(conn):
     assert AppSettings.load(conn).evaluate_workers == 4
     database.set_setting(conn, "app.evaluate_workers", "99")
     assert AppSettings.load(conn).evaluate_workers == 5
+
+
+def test_app_settings_cover_style_roundtrip(conn):
+    settings = AppSettings.load(conn)
+    assert settings.cover_tone == "professional"
+    assert settings.cover_length == "medium"
+    settings.cover_tone = "friendly"
+    settings.cover_length = "short"
+    settings.save(conn)
+    loaded = AppSettings.load(conn)
+    assert loaded.cover_tone == "friendly"
+    assert loaded.cover_length == "short"
+
+    database.set_setting(conn, "app.cover_tone", "bogus")
+    database.set_setting(conn, "app.cover_length", "bogus")
+    fallback = AppSettings.load(conn)
+    assert fallback.cover_tone == "professional"
+    assert fallback.cover_length == "medium"

@@ -8,7 +8,13 @@ import sys
 from pathlib import Path
 
 from src.batch import BatchCallbacks, RunOptions, run_batch
-from src.llm_matcher import RECOMMENDED_MODEL
+from src.llm_matcher import (
+    DEFAULT_LENGTH,
+    DEFAULT_TONE,
+    LENGTH_CHOICES,
+    RECOMMENDED_MODEL,
+    TONE_CHOICES,
+)
 from src.resume_parser import OCRDependencyError
 
 
@@ -88,6 +94,18 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         type=int,
         default=1,
         help="Concurrent Gemini evaluations, 1-5 (default: 1 = sequential).",
+    )
+    parser.add_argument(
+        "--tone",
+        choices=list(TONE_CHOICES),
+        default=None,
+        help=f"Cover-letter tone (default: {DEFAULT_TONE}).",
+    )
+    parser.add_argument(
+        "--length",
+        choices=list(LENGTH_CHOICES),
+        default=None,
+        help=f"Cover-letter length (default: {DEFAULT_LENGTH}).",
     )
     return parser.parse_args(argv)
 
@@ -181,6 +199,8 @@ def main(argv: list[str] | None = None) -> int:
         send_delay=max(0.0, float(args.send_delay)),
         max_sends_per_day=max(0, int(args.max_sends_per_day)),
         evaluate_workers=max(1, min(5, int(args.evaluate_workers))),
+        cover_tone=args.tone or DEFAULT_TONE,
+        cover_length=args.length or DEFAULT_LENGTH,
     )
 
     try:

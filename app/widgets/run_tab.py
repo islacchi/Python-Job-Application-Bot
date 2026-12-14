@@ -37,7 +37,7 @@ from app.context import AppContext
 from app.widgets.draft_dialog import DraftDialog
 from app.workers import BatchWorker
 from src.batch import JobOutcome, RunOptions, RunSummary
-from src.llm_matcher import RECOMMENDED_MODEL
+from src.llm_matcher import LENGTH_CHOICES, RECOMMENDED_MODEL, TONE_CHOICES
 
 MAX_LOG_BLOCKS = 2000
 
@@ -158,6 +158,20 @@ class RunTab(QWidget):
         throttle_row.addStretch(1)
         config_layout.addLayout(throttle_row)
 
+        style_row = QHBoxLayout()
+        style_row.addWidget(QLabel("Cover tone:"))
+        self.tone_combo = QComboBox()
+        for key in TONE_CHOICES:
+            self.tone_combo.addItem(key.title(), key)
+        style_row.addWidget(self.tone_combo)
+        style_row.addWidget(QLabel("Length:"))
+        self.length_combo = QComboBox()
+        for key, words in LENGTH_CHOICES.items():
+            self.length_combo.addItem(f"{key.title()} (≤{words} words)", key)
+        style_row.addWidget(self.length_combo)
+        style_row.addStretch(1)
+        config_layout.addLayout(style_row)
+
         actions = QHBoxLayout()
         self.start_btn = QPushButton("Start run")
         self.start_btn.setProperty("accent", True)
@@ -274,6 +288,12 @@ class RunTab(QWidget):
         self.workers_spin.valueChanged.connect(
             lambda value: self.context.update_setting("evaluate_workers", int(value))
         )
+        self.tone_combo.currentIndexChanged.connect(
+            lambda: self.context.update_setting("cover_tone", self.tone_combo.currentData())
+        )
+        self.length_combo.currentIndexChanged.connect(
+            lambda: self.context.update_setting("cover_length", self.length_combo.currentData())
+        )
         self.send_check.toggled.connect(self._on_send_toggled)
         self.start_btn.clicked.connect(self.start_run)
         self.stop_btn.clicked.connect(self.stop_run)
@@ -295,6 +315,10 @@ class RunTab(QWidget):
         self.delay_spin.setValue(settings.send_delay)
         self.cap_spin.setValue(settings.daily_send_cap)
         self.workers_spin.setValue(settings.evaluate_workers)
+        self.tone_combo.setCurrentIndex(max(0, self.tone_combo.findData(settings.cover_tone)))
+        self.length_combo.setCurrentIndex(
+            max(0, self.length_combo.findData(settings.cover_length))
+        )
 
     def _on_setting_changed(self, name: str) -> None:
         if name == "resume_path":
@@ -315,6 +339,14 @@ class RunTab(QWidget):
             self.cap_spin.setValue(self.context.settings.daily_send_cap)
         elif name == "evaluate_workers":
             self.workers_spin.setValue(self.context.settings.evaluate_workers)
+        elif name == "cover_tone":
+            index = self.tone_combo.findData(self.context.settings.cover_tone)
+            if index >= 0:
+                self.tone_combo.setCurrentIndex(index)
+        elif name == "cover_length":
+            index = self.length_combo.findData(self.context.settings.cover_length)
+            if index >= 0:
+                self.length_combo.setCurrentIndex(index)
 
     def _effective_delivery(self) -> str:
         choice = self.delivery_combo.currentData() or "auto"
@@ -411,6 +443,8 @@ class RunTab(QWidget):
             self.delay_spin,
             self.cap_spin,
             self.workers_spin,
+            self.tone_combo,
+            self.length_combo,
         ):
             widget.setEnabled(not running)
 
@@ -496,6 +530,8 @@ class RunTab(QWidget):
             send_delay=float(self.delay_spin.value()),
             max_sends_per_day=int(self.cap_spin.value()),
             evaluate_workers=int(self.workers_spin.value()),
+            cover_tone=self.tone_combo.currentData(),
+            cover_length=self.length_combo.currentData(),
         )
         self._run_id = database.start_run(
             self.context.history,

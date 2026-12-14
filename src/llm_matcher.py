@@ -81,12 +81,20 @@ def retry_delay(attempt: int) -> float:
     return min(RETRY_MAX_DELAY, RETRY_BASE_DELAY * (2 ** max(0, attempt - 1)))
 
 
-def cache_key(resume_text: str, job: dict[str, Any], model: str) -> str:
+def cache_key(
+    resume_text: str,
+    job: dict[str, Any],
+    model: str,
+    tone: str | None = None,
+    length: str | None = None,
+) -> str:
     """Stable key for caching an evaluation (prompt version + inputs + model)."""
     payload = "\x1f".join(
         [
             str(PROMPT_VERSION),
             normalize_model_name(model),
+            normalize_tone(tone),
+            normalize_length(length),
             str(job.get("job_description", "")),
             str(job.get("company", "")),
             str(job.get("role", "")),
@@ -169,7 +177,25 @@ def validate_match_result(data: Any) -> dict[str, Any]:
     }
 
 
-PROMPT_VERSION = 2
+PROMPT_VERSION = 3
+
+TONE_CHOICES = {
+    "professional": "professional and direct",
+    "friendly": "warm and friendly",
+    "confident": "confident and results-focused",
+    "concise": "concise and to the point",
+}
+LENGTH_CHOICES = {"short": 100, "medium": 180, "detailed": 250}
+DEFAULT_TONE = "professional"
+DEFAULT_LENGTH = "medium"
+
+
+def normalize_tone(tone: str | None) -> str:
+    return tone if tone in TONE_CHOICES else DEFAULT_TONE
+
+
+def normalize_length(length: str | None) -> str:
+    return length if length in LENGTH_CHOICES else DEFAULT_LENGTH
 
 UNTRUSTED_RULES = """
 SECURITY RULES (must follow exactly):
@@ -187,10 +213,17 @@ def _wrap_untrusted(tag: str, text: str) -> str:
     return f"<{tag}>\n{cleaned}\n</{tag}>"
 
 
-def _build_prompt(resume_text: str, job: dict[str, Any]) -> str:
+def _build_prompt(
+    resume_text: str,
+    job: dict[str, Any],
+    tone: str | None = None,
+    length: str | None = None,
+) -> str:
     company = str(job.get("company", "")).strip()
     role = str(job.get("role", "")).strip()
     description = str(job.get("job_description", "")).strip()
+    tone_text = TONE_CHOICES[normalize_tone(tone)]
+    word_limit = LENGTH_CHOICES[normalize_length(length)]
     return f"""
 You are an assistant that evaluates a candidate's fit for a job and drafts a concise application email.
 
@@ -200,9 +233,10 @@ IMPORTANT RULES (must follow exactly):
 - Use ONLY facts found in the RESUME TEXT below. Do NOT invent experience, employers, years, skills, degrees, certifications, or projects.
 - Extract the applicant's name and contact details/links from the RESUME TEXT dynamically.
 - The cover email body must be tailored to the JOB DESCRIPTION using only real matching experience/projects/skills present in the RESUME TEXT.
-- Keep the email body under 180 words.
+- Write in a {tone_text} tone.
+- Keep the email body under {word_limit} words.
 - Sign off the email with the applicant's contact info and links found in the resume (only those present).
-- Be professional, specific, and honest.
+- Be specific and honest.
 
 Return STRICT JSON only (no markdown, no commentary) with exactly these keys:
 {{
@@ -210,7 +244,7 @@ Return STRICT JSON only (no markdown, no commentary) with exactly these keys:
   "fit_score": 1-100 integer,
   "matched_skills": ["list of matching skills/projects found in resume"],
   "subject": "concise professional email subject line",
-  "body": "cover email body under 180 words, signed off with contact info/links from resume"
+  "body": "cover email body under {word_limit} words, signed off with contact info/links from resume"
 }}
 
 JOB:
@@ -252,6 +286,8 @@ def evaluate_job(
     api_key: str | None = None,
     model: str | None = None,
     max_attempts: int | None = None,
+    tone: str | None = None,
+    length: str | None = None,
 ) -> dict[str, Any]:
     """Evaluate a job against resume text and return validated match JSON.
 
@@ -263,7 +299,7 @@ def evaluate_job(
         raise ValueError("job must be a dict.")
 
     client = _get_client(api_key=api_key)
-    prompt = _build_prompt(resume_text, job)
+    prompt = _build_prompt(resume_text, job, tone=tone, length=length)
     model_name = resolve_model(model)
 
     # Build config compatible with google-genai SDK.
