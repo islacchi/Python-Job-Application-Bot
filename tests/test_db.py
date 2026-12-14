@@ -148,6 +148,38 @@ class TestDB(unittest.TestCase):
         with self.assertRaises(ValueError):
             update_application_status(self.conn, app_id, "bogus")
 
+    def test_delete_and_clear_applications(self):
+        from src.db import clear_applications, delete_application
+
+        first = log_application(
+            self.conn,
+            company="Acme",
+            role="Dev",
+            recipient_email="one@example.com",
+            fit_score=70,
+            subject="S",
+            body="B",
+            status="dry_run",
+        )
+        log_application(
+            self.conn,
+            company="Beta",
+            role="QA",
+            recipient_email="two@example.com",
+            fit_score=60,
+            subject="S2",
+            body="B2",
+            status="sent",
+        )
+        delete_application(self.conn, first)
+        remaining = [
+            row[0] for row in self.conn.execute("SELECT recipient_email FROM applications")
+        ]
+        self.assertEqual(remaining, ["two@example.com"])
+        self.assertEqual(clear_applications(self.conn), 1)
+        count = self.conn.execute("SELECT COUNT(*) FROM applications").fetchone()[0]
+        self.assertEqual(count, 0)
+
 
 if __name__ == "__main__":
     unittest.main()

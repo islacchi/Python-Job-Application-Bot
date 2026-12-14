@@ -31,7 +31,13 @@ from PySide6.QtWidgets import (
 
 from app import database, theme
 from app.context import AppContext
-from src.db import application_status_counts, list_applications, update_application_status
+from src.db import (
+    application_status_counts,
+    clear_applications,
+    delete_application,
+    list_applications,
+    update_application_status,
+)
 
 STATUS_COLORS = {
     "sent": theme.SUCCESS,
@@ -147,10 +153,14 @@ class HistoryTab(QWidget):
         self.search_edit.setPlaceholderText("Search company, role, recipient or subject…")
         self.search_edit.setClearButtonEnabled(True)
         self.export_apps_btn = QPushButton("Export…")
+        self.clear_apps_btn = QPushButton("Clear all…")
+        self.clear_apps_btn.setProperty("danger", True)
+        self.clear_apps_btn.setToolTip("Delete every application record (allows resending to everyone)")
         self.refresh_apps_btn = QPushButton("Refresh")
         toolbar.addWidget(self.status_filter)
         toolbar.addWidget(self.search_edit, 1)
         toolbar.addWidget(self.export_apps_btn)
+        toolbar.addWidget(self.clear_apps_btn)
         toolbar.addWidget(self.refresh_apps_btn)
         layout.addLayout(toolbar)
 
@@ -191,7 +201,11 @@ class HistoryTab(QWidget):
         self.mark_sent_btn.setToolTip(
             "Use this if the email was sent but not recorded; it will be skipped in future runs"
         )
+        self.delete_app_btn = QPushButton("Delete record")
+        self.delete_app_btn.setProperty("danger", True)
+        self.delete_app_btn.setToolTip("Delete this record so the address can be emailed again")
         mark_row.addWidget(self.mark_sent_btn)
+        mark_row.addWidget(self.delete_app_btn)
         mark_row.addStretch(1)
         details_layout.addLayout(mark_row)
 
@@ -267,6 +281,8 @@ class HistoryTab(QWidget):
             lambda: QApplication.clipboard().setText(self.run_item_details.toPlainText())
         )
         self.mark_sent_btn.clicked.connect(self._mark_selected_sent)
+        self.delete_app_btn.clicked.connect(self._delete_selected_application)
+        self.clear_apps_btn.clicked.connect(self._clear_all_applications)
         self.apps_table.itemSelectionChanged.connect(self._show_application_details)
         self.runs_table.itemSelectionChanged.connect(self._load_run_items)
         self.run_items_table.itemSelectionChanged.connect(self._show_run_item_details)
@@ -470,6 +486,44 @@ class HistoryTab(QWidget):
         except Exception as exc:  # noqa: BLE001
             QMessageBox.critical(self, "Mark as sent", str(exc))
             return
+        self._refresh_applications()
+
+    def _delete_selected_application(self) -> None:
+        index = self._selected_table_row(self.apps_table)
+        if index < 0 or index >= len(self._application_rows):
+            return
+        row = self._application_rows[index]
+        answer = QMessageBox.question(
+            self,
+            "Delete record",
+            f"Delete the application record for {row.get('recipient_email')}?\n\n"
+            "This allows sending to that address again.",
+        )
+        if answer != QMessageBox.StandardButton.Yes:
+            return
+        try:
+            delete_application(self.context.applications(), int(row["id"]))
+        except Exception as exc:  # noqa: BLE001
+            QMessageBox.critical(self, "Delete record", str(exc))
+            return
+        self._refresh_applications()
+
+    def _clear_all_applications(self) -> None:
+        answer = QMessageBox.question(
+            self,
+            "Clear application history",
+            "Delete ALL application records?\n\n"
+            "This cannot be undone and allows sending to every recipient again "
+            "(including addresses already emailed).",
+        )
+        if answer != QMessageBox.StandardButton.Yes:
+            return
+        try:
+            removed = clear_applications(self.context.applications())
+        except Exception as exc:  # noqa: BLE001
+            QMessageBox.critical(self, "Clear application history", str(exc))
+            return
+        self.status_label.setText(f"Deleted {removed} application record(s).")
         self._refresh_applications()
 
     # -- export -----------------------------------------------------------

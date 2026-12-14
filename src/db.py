@@ -177,6 +177,19 @@ def update_application_status(
     conn.commit()
 
 
+def delete_application(conn: sqlite3.Connection, application_id: int) -> None:
+    """Delete one application record (allows resending to that recipient)."""
+    conn.execute("DELETE FROM applications WHERE id = ?", (application_id,))
+    conn.commit()
+
+
+def clear_applications(conn: sqlite3.Connection) -> int:
+    """Delete every application record and return how many were removed."""
+    cursor = conn.execute("DELETE FROM applications")
+    conn.commit()
+    return max(0, int(cursor.rowcount))
+
+
 def list_applications(
     conn: sqlite3.Connection,
     status: Optional[str] = None,

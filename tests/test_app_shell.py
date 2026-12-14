@@ -342,6 +342,63 @@ def test_history_mark_as_sent(qapp, context, monkeypatch):
     window.close()
 
 
+def test_history_delete_record(qapp, context, monkeypatch):
+    from PySide6.QtWidgets import QMessageBox
+
+    from src.db import log_application
+
+    log_application(
+        context.applications(),
+        company="Acme",
+        role="Dev",
+        recipient_email="hr@acme.test",
+        fit_score=80,
+        subject="Subject",
+        body="Body",
+        status="sent",
+    )
+    window = MainWindow(context)
+    history = window.history_tab
+    history.apps_table.selectRow(0)
+    monkeypatch.setattr(
+        QMessageBox,
+        "question",
+        lambda *args, **kwargs: QMessageBox.StandardButton.Yes,
+    )
+    history._delete_selected_application()
+    assert history.apps_table.rowCount() == 0
+    window.close()
+
+
+def test_history_clear_all(qapp, context, monkeypatch):
+    from PySide6.QtWidgets import QMessageBox
+
+    from src.db import log_application
+
+    for index in range(2):
+        log_application(
+            context.applications(),
+            company=f"Acme {index}",
+            role="Dev",
+            recipient_email=f"hr{index}@acme.test",
+            fit_score=80,
+            subject="Subject",
+            body="Body",
+            status="sent",
+        )
+    window = MainWindow(context)
+    history = window.history_tab
+    assert history.apps_table.rowCount() == 2
+    monkeypatch.setattr(
+        QMessageBox,
+        "question",
+        lambda *args, **kwargs: QMessageBox.StandardButton.Yes,
+    )
+    history._clear_all_applications()
+    assert history.apps_table.rowCount() == 0
+    window.close()
+
+
 def test_draft_dialog_approve_uses_edits(qapp):
     job = {"company": "Acme", "role": "Dev", "hr_email": "hr@acme.test", "job_description": ""}
     result = {
