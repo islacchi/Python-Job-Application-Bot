@@ -9,6 +9,7 @@ pipeline SQLite database. Callers customize behavior through ``BatchCallbacks``
 from __future__ import annotations
 
 import csv
+import io
 import os
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -22,6 +23,7 @@ from src.db import (
     local_day_start_iso,
     log_application,
 )
+from src.fsutil import atomic_write_text
 from src.llm_matcher import evaluate_job, resolve_model
 from src.mailer import send_email
 from src.resume_parser import extract_text_from_pdf
@@ -121,18 +123,18 @@ def load_jobs(csv_path: str | Path) -> list[dict[str, str]]:
 
 
 def save_jobs(csv_path: str | Path, jobs: list[dict[str, str]]) -> None:
-    """Write job rows back to a CSV file."""
+    """Write job rows back to a CSV file atomically."""
     path = Path(csv_path)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    with path.open("w", encoding="utf-8", newline="") as f:
-        writer = csv.DictWriter(
-            f,
-            fieldnames=["company", "role", "hr_email", "job_description"],
-            extrasaction="ignore",
-        )
-        writer.writeheader()
-        for job in jobs:
-            writer.writerow({key: job.get(key, "") for key in writer.fieldnames})
+    buffer = io.StringIO()
+    writer = csv.DictWriter(
+        buffer,
+        fieldnames=["company", "role", "hr_email", "job_description"],
+        extrasaction="ignore",
+    )
+    writer.writeheader()
+    for job in jobs:
+        writer.writerow({key: job.get(key, "") for key in writer.fieldnames})
+    atomic_write_text(path, buffer.getvalue())
 
 
 def _notify(callbacks: BatchCallbacks, method: str, *args: Any) -> Any:

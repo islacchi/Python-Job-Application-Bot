@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from pathlib import Path
 
+from src.fsutil import atomic_write_text
+
 
 def parse_env_file(path: str | Path) -> dict[str, str]:
     """Return the key/value pairs in an ``.env`` file (quotes stripped)."""
@@ -55,4 +57,4 @@ def update_env_file(path: str | Path, updates: dict[str, str]) -> None:
             output.append(f"{key}={value}")
 
     text = "\n".join(output).rstrip("\n")
-    env_path.write_text(text + "\n" if text else "", encoding="utf-8")
+    atomic_write_text(env_path, text + "\n" if text else "")
