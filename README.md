@@ -18,7 +18,7 @@ It reads a resume PDF, compares it against job rows from a CSV, asks Gemini to s
 - Multi-tier resume extraction with fallback: `pypdf` -> `pdfplumber` -> Tesseract OCR (`pdf2image` + `pytesseract`)
 - SHA-256 resume caching in SQLite (avoids re-parsing/OCR when the same PDF is used again)
 - Gemini-powered job evaluation + draft generation (strict JSON response)
-- Gmail SMTP send with resume PDF attachment (SSL on 465, STARTTLS fallback on 587)
+- Gmail SMTP send with resume PDF attachment (SSL on 465, STARTTLS fallback on 587), or Gmail API sending over HTTPS with OAuth2
 - SQLite tracking + deduplication (skips recipients already marked `sent`)
 - CLI flags for resume path, CSV path, score threshold, dry-run/send, interactive approval, and forced OCR
 - Windows packaging: PyInstaller onedir bundle, Inno Setup installer, portable ZIP
@@ -273,6 +273,18 @@ Where data lives:
 
 Credentials can be saved from the Settings tab or edited in `.env` directly.
 
+### 6.1 Gmail API (OAuth2) instead of SMTP
+
+When App Passwords are unavailable (or SMTP is blocked), the app can send through the Gmail API over HTTPS:
+
+1. Open the [Google Cloud Console](https://console.cloud.google.com/), create a project and enable the **Gmail API**.
+2. Configure the **OAuth consent screen** (External + add yourself as a test user, or Internal for Workspace). In Testing mode Google expires the token after 7 days; publish the app for long-lived tokens.
+3. Create credentials → **OAuth client ID** → **Desktop app**, then download the JSON.
+4. In the app: **Settings → Gmail API (OAuth2)** → select the JSON → **Connect Gmail…** and approve in the browser.
+5. In the **Run** tab choose **Delivery → Gmail API (OAuth)** (or leave it on Auto).
+
+The OAuth token is stored in `gmail_token.json` inside the app data folder (`%APPDATA%\JobApplyBot` or portable `data\`). The CLI can use it with `--gmail-api --gmail-token <path>`.
+
 ## 7) Building the Windows app
 
 Build-only dependencies:
@@ -310,6 +322,8 @@ The app picks these up automatically when present (otherwise install Tesseract/P
 - `--force-ocr`: Bypass cache and force Tesseract OCR extraction
 - `--db <path>`: SQLite DB path (default: `data/applications.db`)
 - `--model <name>`: Gemini model name (default: `GEMINI_MODEL` env var or `gemini-3.5-flash-lite`)
+- `--gmail-api`: Send via the Gmail API (OAuth2 token) instead of SMTP
+- `--gmail-token <path>`: OAuth token JSON for `--gmail-api` (default: `GMAIL_TOKEN_PATH`)
 
 ## Data, caching, and deduplication
 

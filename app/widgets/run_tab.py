@@ -12,6 +12,7 @@ from PySide6.QtWidgets import (
     QAbstractItemView,
     QApplication,
     QCheckBox,
+    QComboBox,
     QFileDialog,
     QFrame,
     QGroupBox,
@@ -31,7 +32,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from app import database, theme
+from app import database, paths, theme
 from app.context import AppContext
 from app.widgets.draft_dialog import DraftDialog
 from app.workers import BatchWorker
@@ -124,6 +125,15 @@ class RunTab(QWidget):
         self.score_spin = QSpinBox()
         self.score_spin.setRange(1, 100)
         options_row.addWidget(self.score_spin)
+        options_row.addWidget(QLabel("Delivery:"))
+        self.delivery_combo = QComboBox()
+        self.delivery_combo.addItem("Auto (Gmail API if connected)", "auto")
+        self.delivery_combo.addItem("Gmail API (OAuth)", "gmail_api")
+        self.delivery_combo.addItem("SMTP (App Password)", "smtp")
+        self.delivery_combo.setToolTip(
+            "Gmail API uses OAuth2 (no App Password). SMTP uses GMAIL_ADDRESS + GMAIL_APP_PASSWORD."
+        )
+        options_row.addWidget(self.delivery_combo)
         config_layout.addLayout(options_row)
 
         checks = QHBoxLayout()
@@ -221,8 +231,8 @@ class RunTab(QWidget):
         layout.addWidget(splitter, 1)
 
         hint = QLabel(
-            "Credentials are read from .env: GEMINI_API_KEY, and GMAIL_ADDRESS / "
-            "GMAIL_APP_PASSWORD when sending."
+            "Sending uses Gmail API OAuth (connect it in Settings) or SMTP "
+            "(GMAIL_ADDRESS / GMAIL_APP_PASSWORD). GEMINI_API_KEY is always required."
         )
         hint.setProperty("muted", True)
         hint.setWordWrap(True)
@@ -243,6 +253,9 @@ class RunTab(QWidget):
         self.score_spin.valueChanged.connect(
             lambda value: self.context.update_setting("min_score", int(value))
         )
+        self.delivery_combo.currentIndexChanged.connect(
+            lambda: self.context.update_setting("delivery", self.delivery_combo.currentData())
+        )
         self.send_check.toggled.connect(self._on_send_toggled)
         self.start_btn.clicked.connect(self.start_run)
         self.stop_btn.clicked.connect(self.stop_run)
@@ -259,6 +272,8 @@ class RunTab(QWidget):
         self.csv_edit.setText(settings.csv_path)
         self.model_edit.setText(settings.model)
         self.score_spin.setValue(settings.min_score)
+        index = self.delivery_combo.findData(settings.delivery)
+        self.delivery_combo.setCurrentIndex(index if index >= 0 else 0)
 
     def _on_setting_changed(self, name: str) -> None:
         if name == "resume_path":
@@ -269,6 +284,16 @@ class RunTab(QWidget):
             self.model_edit.setText(self.context.settings.model)
         elif name == "min_score":
             self.score_spin.setValue(self.context.settings.min_score)
+        elif name == "delivery":
+            index = self.delivery_combo.findData(self.context.settings.delivery)
+            if index >= 0:
+                self.delivery_combo.setCurrentIndex(index)
+
+    def _effective_delivery(self) -> str:
+        choice = self.delivery_combo.currentData() or "auto"
+        if choice == "auto":
+            return "gmail_api" if paths.gmail_token_path().exists() else "smtp"
+        return str(choice)
 
     def _on_send_toggled(self, checked: bool) -> None:
         if checked:
@@ -377,14 +402,33 @@ class RunTab(QWidget):
             return
 
         send = self.send_check.isChecked()
-        if send and not (
+        delivery = self._effective_delivery()
+        token_path = paths.gmail_token_path()
+        if send and delivery == "gmail_api":
+            if not token_path.exists():
+                QMessageBox.warning(
+                    self,
+                    "Run",
+                    "Gmail API is not connected. Open Settings → Gmail API and "
+                    "click Connect Gmail.",
+                )
+                return
+            if not (os.environ.get("GMAIL_ADDRESS") or "").strip():
+                QMessageBox.warning(
+                    self,
+                    "Run",
+                    "Set the Gmail address in Settings (it is used as the From header).",
+                )
+                return
+        elif send and not (
             (os.environ.get("GMAIL_ADDRESS") or "").strip()
             and (os.environ.get("GMAIL_APP_PASSWORD") or "").strip()
         ):
             QMessageBox.warning(
                 self,
                 "Run",
-                "Sending requires GMAIL_ADDRESS and GMAIL_APP_PASSWORD in .env.",
+                "SMTP sending requires GMAIL_ADDRESS and GMAIL_APP_PASSWORD in .env. "
+                "Alternatively connect the Gmail API in Settings.",
             )
             return
 
@@ -405,6 +449,8 @@ class RunTab(QWidget):
             interactive=self.review_check.isChecked(),
             force_ocr=self.force_ocr_check.isChecked(),
             model=model or None,
+            delivery=delivery,
+            gmail_token_path=str(token_path),
         )
         self._run_id = database.start_run(
             self.context.history,

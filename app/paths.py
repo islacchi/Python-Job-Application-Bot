@@ -78,6 +78,11 @@ def history_db_path() -> Path:
     return app_data_dir() / "history.db"
 
 
+def gmail_token_path() -> Path:
+    """Saved OAuth token for Gmail API sending."""
+    return app_data_dir() / "gmail_token.json"
+
+
 def default_applications_db_path() -> Path:
     return default_data_dir() / "applications.db"
 

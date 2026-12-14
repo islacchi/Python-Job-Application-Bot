@@ -61,6 +61,16 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
             f"(default: GEMINI_MODEL env var or {RECOMMENDED_MODEL})"
         ),
     )
+    parser.add_argument(
+        "--gmail-api",
+        action="store_true",
+        help="Send via the Gmail API (OAuth2 token) instead of SMTP.",
+    )
+    parser.add_argument(
+        "--gmail-token",
+        default=os.environ.get("GMAIL_TOKEN_PATH"),
+        help="Path to the Gmail API OAuth token JSON (default: GMAIL_TOKEN_PATH).",
+    )
     return parser.parse_args(argv)
 
 
@@ -117,12 +127,27 @@ def main(argv: list[str] | None = None) -> int:
 
     sender_email = (os.environ.get("GMAIL_ADDRESS") or "").strip()
     app_password = (os.environ.get("GMAIL_APP_PASSWORD") or "").strip()
-    if args.send and (not sender_email or not app_password):
-        print(
-            "Error: --send requires GMAIL_ADDRESS and GMAIL_APP_PASSWORD in environment/.env.",
-            file=sys.stderr,
-        )
-        return 2
+    if args.send:
+        if args.gmail_api:
+            if not sender_email:
+                print(
+                    "Error: --gmail-api requires GMAIL_ADDRESS for the From header.",
+                    file=sys.stderr,
+                )
+                return 2
+            if not args.gmail_token:
+                print(
+                    "Error: --gmail-api requires --gmail-token (or GMAIL_TOKEN_PATH). "
+                    "Connect Gmail in the desktop app first.",
+                    file=sys.stderr,
+                )
+                return 2
+        elif not sender_email or not app_password:
+            print(
+                "Error: --send requires GMAIL_ADDRESS and GMAIL_APP_PASSWORD in environment/.env.",
+                file=sys.stderr,
+            )
+            return 2
 
     options = RunOptions(
         resume_path=str(Path(args.resume)),
@@ -133,6 +158,8 @@ def main(argv: list[str] | None = None) -> int:
         interactive=args.interactive,
         force_ocr=args.force_ocr,
         model=args.model,
+        delivery="gmail_api" if args.gmail_api else "smtp",
+        gmail_token_path=args.gmail_token,
     )
 
     try:

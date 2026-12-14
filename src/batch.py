@@ -33,6 +33,8 @@ class RunOptions:
     interactive: bool = False
     force_ocr: bool = False
     model: Optional[str] = None
+    delivery: str = "smtp"  # "smtp" or "gmail_api"
+    gmail_token_path: Optional[str] = None
 
 
 @dataclass
@@ -170,6 +172,7 @@ def run_batch(
             callbacks,
             "log",
             f"Mode: {'SEND' if options.send else 'DRY-RUN'} | min_score={options.min_score}"
+            f" | delivery={options.delivery}"
             f" | interactive={options.interactive}"
             f" | model={resolve_model(options.model)}",
         )
@@ -264,20 +267,47 @@ def run_batch(
             if options.send:
                 try:
                     sender = (os.environ.get("GMAIL_ADDRESS") or "").strip()
-                    password = (os.environ.get("GMAIL_APP_PASSWORD") or "").strip()
-                    if not sender or not password:
-                        raise ValueError(
-                            "Missing GMAIL_ADDRESS or GMAIL_APP_PASSWORD for sending."
+                    if options.delivery == "gmail_api":
+                        from src.gmail_api import (
+                            GmailAPIError,
+                            load_credentials,
+                            send_application,
                         )
-                    send_email(
-                        sender_email=sender,
-                        app_password=password,
-                        applicant_name=result["applicant_name"],
-                        recipient_email=recipient,
-                        subject=result["subject"],
-                        body=result["body"],
-                        resume_path=options.resume_path,
-                    )
+
+                        if not sender:
+                            raise ValueError(
+                                "Missing GMAIL_ADDRESS for the From header of Gmail API sends."
+                            )
+                        credentials = load_credentials(options.gmail_token_path or "")
+                        if credentials is None:
+                            raise GmailAPIError(
+                                "Gmail API is not connected. Open Settings → Gmail API "
+                                "and click Connect Gmail."
+                            )
+                        send_application(
+                            credentials,
+                            sender_email=sender,
+                            applicant_name=result["applicant_name"],
+                            recipient_email=recipient,
+                            subject=result["subject"],
+                            body=result["body"],
+                            resume_path=options.resume_path,
+                        )
+                    else:
+                        password = (os.environ.get("GMAIL_APP_PASSWORD") or "").strip()
+                        if not sender or not password:
+                            raise ValueError(
+                                "Missing GMAIL_ADDRESS or GMAIL_APP_PASSWORD for sending."
+                            )
+                        send_email(
+                            sender_email=sender,
+                            app_password=password,
+                            applicant_name=result["applicant_name"],
+                            recipient_email=recipient,
+                            subject=result["subject"],
+                            body=result["body"],
+                            resume_path=options.resume_path,
+                        )
                 except Exception as exc:  # noqa: BLE001
                     message = f"Failed to send to {recipient}: {exc}"
                     _notify(callbacks, "log", f"[error] {message}", "error")

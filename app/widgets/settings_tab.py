@@ -23,11 +23,13 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from app import paths
+from app import database, paths
 from app.context import AppContext
 from app.envfile import update_env_file
 from app.settings import AppSettings
 from app.workers import TaskWorker
+from src.gmail_api import connect as connect_gmail
+from src.gmail_api import disconnect as disconnect_gmail
 from src.llm_matcher import RECOMMENDED_MODEL
 from src.mailer import check_gmail_login
 
@@ -103,6 +105,44 @@ class SettingsTab(QWidget):
         credentials_form.addRow("", self.open_env_btn)
         layout.addWidget(credentials_group)
 
+        # Gmail API (OAuth2)
+        api_group = QGroupBox("Gmail API (OAuth2)")
+        api_form = QFormLayout(api_group)
+        self.client_secret_edit = QLineEdit()
+        self.client_secret_edit.setPlaceholderText("Path to client_secret.json")
+        self.client_secret_btn = QPushButton("Browse…")
+        api_form.addRow(
+            "Client secret JSON:", self._with_button(self.client_secret_edit, self.client_secret_btn)
+        )
+        self.gmail_status_label = QLabel("Not connected.")
+        self.gmail_status_label.setWordWrap(True)
+        api_form.addRow("Status:", self.gmail_status_label)
+
+        api_buttons = QWidget()
+        api_buttons_layout = QHBoxLayout(api_buttons)
+        api_buttons_layout.setContentsMargins(0, 0, 0, 0)
+        self.gmail_connect_btn = QPushButton("Connect Gmail…")
+        self.gmail_connect_btn.setProperty("accent", True)
+        self.gmail_disconnect_btn = QPushButton("Disconnect")
+        self.gmail_disconnect_btn.setProperty("danger", True)
+        api_buttons_layout.addWidget(self.gmail_connect_btn)
+        api_buttons_layout.addWidget(self.gmail_disconnect_btn)
+        api_buttons_layout.addStretch(1)
+        api_form.addRow("", api_buttons)
+
+        api_help = QLabel(
+            'Create an OAuth "Desktop app" client in the '
+            '<a href="https://console.cloud.google.com/apis/credentials">Google Cloud Console</a> '
+            "(enable the Gmail API), download the JSON and select it here. "
+            "In Testing mode Google expires the token after 7 days; publish the app or use a "
+            "Workspace internal consent screen for long-lived tokens."
+        )
+        api_help.setWordWrap(True)
+        api_help.setOpenExternalLinks(True)
+        api_help.setProperty("muted", True)
+        api_form.addRow("", api_help)
+        layout.addWidget(api_group)
+
         # Environment
         env_group = QGroupBox("Environment")
         env_form = QFormLayout(env_group)
@@ -157,6 +197,9 @@ class SettingsTab(QWidget):
         self.save_credentials_btn.clicked.connect(self._save_credentials)
         self.test_mail_btn.clicked.connect(self._test_gmail_login)
         self.open_env_btn.clicked.connect(self._open_env_folder)
+        self.client_secret_btn.clicked.connect(self._browse_client_secret)
+        self.gmail_connect_btn.clicked.connect(self._connect_gmail)
+        self.gmail_disconnect_btn.clicked.connect(self._disconnect_gmail)
         self.open_data_btn.clicked.connect(self._open_data_folder)
         self.context.settingChanged.connect(self._on_setting_changed)
 
@@ -177,6 +220,19 @@ class SettingsTab(QWidget):
         self.data_dir_label.setText(str(paths.app_data_dir()))
         self.history_db_label.setText(str(paths.history_db_path()))
         self.portable_label.setText("Yes" if paths.is_portable() else "No")
+        self.client_secret_edit.setText(settings.gmail_client_secret)
+        self._refresh_gmail_status()
+
+    def _refresh_gmail_status(self) -> None:
+        token = paths.gmail_token_path()
+        account = database.get_setting(self.context.history, "gmail.account", "")
+        if token.exists():
+            self.gmail_status_label.setText(
+                f"Connected{f' as {account}' if account else ''}. Token: {token}"
+            )
+        else:
+            self.gmail_status_label.setText("Not connected.")
+        self.gmail_disconnect_btn.setEnabled(token.exists())
 
     def _on_setting_changed(self, name: str) -> None:
         settings = self.context.settings
@@ -282,3 +338,60 @@ class SettingsTab(QWidget):
     def _on_mail_test_error(self, message: str) -> None:
         self.status_label.setText("Gmail login failed.")
         QMessageBox.critical(self, "Gmail login failed", message)
+
+    # -- Gmail API --------------------------------------------------------
+    def _browse_client_secret(self) -> None:
+        start = self.client_secret_edit.text().strip() or str(Path.home())
+        path, _ = QFileDialog.getOpenFileName(
+            self, "Select OAuth client secret", start, "JSON files (*.json)"
+        )
+        if path:
+            self.client_secret_edit.setText(path)
+
+    def _connect_gmail(self) -> None:
+        secret = self.client_secret_edit.text().strip()
+        if not secret or not Path(secret).exists():
+            QMessageBox.warning(
+                self, "Gmail API", "Choose the client_secret.json file from Google Cloud first."
+            )
+            return
+        self.context.update_setting("gmail_client_secret", secret)
+        self.gmail_connect_btn.setEnabled(False)
+        self.gmail_disconnect_btn.setEnabled(False)
+        self.status_label.setText("Waiting for Gmail consent in your browser…")
+        worker = TaskWorker(connect_gmail, secret, str(paths.gmail_token_path()))
+        worker.signals.result.connect(self._on_gmail_connected)
+        worker.signals.error.connect(self._on_gmail_connect_error)
+        worker.signals.finished.connect(self._on_gmail_connect_finished)
+        QThreadPool.globalInstance().start(worker)
+
+    def _on_gmail_connected(self, account: object) -> None:
+        address = str(account or "")
+        database.set_setting(self.context.history, "gmail.account", address)
+        if address and not (os.environ.get("GMAIL_ADDRESS") or "").strip():
+            self.gmail_edit.setText(address)
+            os.environ["GMAIL_ADDRESS"] = address
+            update_env_file(paths.env_file_path(), {"GMAIL_ADDRESS": address})
+        self.status_label.setText(f"Gmail connected as {address}.")
+        self._refresh_gmail_status()
+
+    def _on_gmail_connect_error(self, message: str) -> None:
+        self.status_label.setText("Gmail connection failed.")
+        QMessageBox.critical(self, "Gmail connection failed", message)
+
+    def _on_gmail_connect_finished(self) -> None:
+        self.gmail_connect_btn.setEnabled(True)
+        self._refresh_gmail_status()
+
+    def _disconnect_gmail(self) -> None:
+        if not paths.gmail_token_path().exists():
+            return
+        answer = QMessageBox.question(
+            self, "Disconnect Gmail", "Remove the saved Gmail API token?"
+        )
+        if answer != QMessageBox.StandardButton.Yes:
+            return
+        disconnect_gmail(paths.gmail_token_path())
+        database.delete_setting(self.context.history, "gmail.account")
+        self._refresh_gmail_status()
+        self.status_label.setText("Gmail API disconnected.")

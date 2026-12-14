@@ -29,6 +29,19 @@ def _default_db() -> str:
     return str(paths.default_applications_db_path())
 
 
+def _default_client_secret() -> str:
+    for candidate in (
+        paths.app_data_dir() / "client_secret.json",
+        paths.project_root() / "client_secret.json",
+    ):
+        if candidate.exists():
+            return str(candidate)
+    return ""
+
+
+DELIVERY_CHOICES = {"auto", "gmail_api", "smtp"}
+
+
 @dataclass
 class AppSettings:
     """Desktop-app preferences (non-secret values only)."""
@@ -38,6 +51,8 @@ class AppSettings:
     db_path: str = field(default_factory=_default_db)
     model: str = field(default_factory=_default_model)
     min_score: int = 70
+    delivery: str = "auto"  # auto | gmail_api | smtp
+    gmail_client_secret: str = field(default_factory=_default_client_secret)
 
     @classmethod
     def load(cls, conn: sqlite3.Connection) -> "AppSettings":
@@ -60,6 +75,8 @@ class AppSettings:
                     migrated_model = values[item.name] != raw
                 else:
                     values[item.name] = raw.strip()
+            elif item.name == "delivery":
+                values[item.name] = raw if raw in DELIVERY_CHOICES else defaults.delivery
             else:
                 values[item.name] = raw
         settings = cls(

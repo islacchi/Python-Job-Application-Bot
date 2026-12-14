@@ -172,6 +172,46 @@ def test_run_batch_send(tmp_path, fake_pipeline, monkeypatch):
     assert fake_pipeline["logged"][0]["status"] == "sent"
 
 
+def test_run_batch_gmail_api_delivery(tmp_path, fake_pipeline, monkeypatch):
+    monkeypatch.setenv("GMAIL_ADDRESS", "me@gmail.com")
+    credentials = object()
+    sent = []
+
+    monkeypatch.setattr("src.gmail_api.load_credentials", lambda path: credentials)
+
+    def fake_send_application(creds, **kwargs):
+        assert creds is credentials
+        sent.append(kwargs)
+        return "message-id"
+
+    monkeypatch.setattr("src.gmail_api.send_application", fake_send_application)
+
+    summary = run_batch(
+        make_options(
+            tmp_path,
+            send=True,
+            delivery="gmail_api",
+            gmail_token_path=str(tmp_path / "token.json"),
+        )
+    )
+    assert summary.sent == 1
+    assert sent[0]["recipient_email"] == "hr@acme.test"
+    assert not fake_pipeline["sent"]  # SMTP path not used
+
+
+def test_run_batch_gmail_api_not_connected(tmp_path, fake_pipeline, monkeypatch):
+    monkeypatch.setenv("GMAIL_ADDRESS", "me@gmail.com")
+    monkeypatch.setattr("src.gmail_api.load_credentials", lambda path: None)
+    callbacks = RecordingCallbacks()
+    summary = run_batch(
+        make_options(tmp_path, send=True, delivery="gmail_api"),
+        callbacks,
+    )
+    assert summary.sent == 0
+    assert summary.skipped == 1
+    assert "not connected" in callbacks.outcomes[0].error
+
+
 def test_run_batch_low_score_skipped(tmp_path, fake_pipeline):
     fake_pipeline["results"]["hr@acme.test"] = {
         "applicant_name": "Jane",

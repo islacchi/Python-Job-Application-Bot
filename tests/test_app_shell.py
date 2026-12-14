@@ -370,6 +370,50 @@ def test_history_delete_record(qapp, context, monkeypatch):
     window.close()
 
 
+def test_run_tab_effective_delivery(qapp, context, tmp_path, monkeypatch):
+    from app import paths
+
+    token = tmp_path / "gmail_token.json"
+    monkeypatch.setattr(paths, "gmail_token_path", lambda: token)
+    window = MainWindow(context)
+    tab = window.run_tab
+
+    tab.delivery_combo.setCurrentIndex(tab.delivery_combo.findData("auto"))
+    assert tab._effective_delivery() == "smtp"
+    token.write_text("{}", encoding="utf-8")
+    assert tab._effective_delivery() == "gmail_api"
+    tab.delivery_combo.setCurrentIndex(tab.delivery_combo.findData("smtp"))
+    assert tab._effective_delivery() == "smtp"
+    window.close()
+
+
+def test_settings_gmail_status_and_disconnect(qapp, context, tmp_path, monkeypatch):
+    from PySide6.QtWidgets import QMessageBox
+
+    from app import paths
+
+    token = tmp_path / "gmail_token.json"
+    token.write_text("{}", encoding="utf-8")
+    monkeypatch.setattr(paths, "gmail_token_path", lambda: token)
+    database.set_setting(context.history, "gmail.account", "me@example.com")
+
+    window = MainWindow(context)
+    tab = window.settings_tab
+    tab._refresh_gmail_status()
+    assert "Connected as me@example.com" in tab.gmail_status_label.text()
+
+    monkeypatch.setattr(
+        QMessageBox,
+        "question",
+        lambda *args, **kwargs: QMessageBox.StandardButton.Yes,
+    )
+    tab._disconnect_gmail()
+    assert not token.exists()
+    assert database.get_setting(context.history, "gmail.account") is None
+    assert "Not connected" in tab.gmail_status_label.text()
+    window.close()
+
+
 def test_history_clear_all(qapp, context, monkeypatch):
     from PySide6.QtWidgets import QMessageBox
 
