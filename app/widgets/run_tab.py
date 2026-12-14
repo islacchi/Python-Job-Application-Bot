@@ -41,20 +41,6 @@ from src.llm_matcher import RECOMMENDED_MODEL
 
 MAX_LOG_BLOCKS = 2000
 
-LEVEL_COLORS = {
-    "error": theme.DANGER,
-    "warning": theme.WARNING,
-    "success": theme.SUCCESS,
-}
-
-STATUS_COLORS = {
-    "sent": theme.SUCCESS,
-    "dry_run": theme.ACCENT,
-    "skipped": theme.TEXT_MUTED,
-    "error": theme.DANGER,
-    "quit": theme.WARNING,
-}
-
 
 class StatCard(QFrame):
     """Small counter card used for the live run summary."""
@@ -308,7 +294,7 @@ class RunTab(QWidget):
 
     # -- logging ----------------------------------------------------------
     def _append_log(self, message: str, level: str = "info") -> None:
-        color = LEVEL_COLORS.get(level, theme.TEXT)
+        color = theme.log_color(level)
         safe = html.escape(message).replace("\n", "<br>")
         scrollbar = self.log_view.verticalScrollBar()
         at_bottom = scrollbar.value() >= scrollbar.maximum() - 4
@@ -554,7 +540,7 @@ class RunTab(QWidget):
         for column, value in enumerate(values):
             item = QTableWidgetItem(str(value))
             if column == 3:
-                item.setForeground(QColor(STATUS_COLORS.get(outcome.status, theme.TEXT)))
+                item.setForeground(QColor(theme.status_color(outcome.status)))
             if outcome.error:
                 item.setToolTip(outcome.error)
             self.outcome_table.setItem(row, column, item)

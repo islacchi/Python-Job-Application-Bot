@@ -14,6 +14,7 @@ from PySide6.QtWidgets import (
     QApplication,
     QComboBox,
     QFileDialog,
+    QGroupBox,
     QHBoxLayout,
     QHeaderView,
     QLabel,
@@ -38,18 +39,6 @@ from src.db import (
     list_applications,
     update_application_status,
 )
-
-STATUS_COLORS = {
-    "sent": theme.SUCCESS,
-    "dry_run": theme.ACCENT,
-    "skipped": theme.TEXT_MUTED,
-    "error": theme.DANGER,
-    "quit": theme.WARNING,
-    "completed": theme.SUCCESS,
-    "cancelled": theme.WARNING,
-    "failed": theme.DANGER,
-    "running": theme.ACCENT,
-}
 
 APPLICATION_EXPORT_FIELDS = [
     "id",
@@ -97,16 +86,26 @@ def make_table(headers: list[str]) -> QTableWidget:
     table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
     table.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
     table.setAlternatingRowColors(True)
+    table.setWordWrap(False)
     table.verticalHeader().setVisible(False)
+    table.verticalHeader().setDefaultSectionSize(26)
     table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
     return table
+
+
+def set_column_modes(
+    table: QTableWidget, modes: dict[int, QHeaderView.ResizeMode]
+) -> None:
+    header = table.horizontalHeader()
+    for column, mode in modes.items():
+        header.setSectionResizeMode(column, mode)
 
 
 def set_row(table: QTableWidget, row: int, values: list[Any], status: str = "") -> None:
     for column, value in enumerate(values):
         item = QTableWidgetItem("" if value is None else str(value))
-        if column == 0 and status in STATUS_COLORS:
-            item.setForeground(QColor(STATUS_COLORS[status]))
+        if column == 0 and status:
+            item.setForeground(QColor(theme.status_color(status)))
         table.setItem(row, column, item)
 
 
@@ -142,9 +141,11 @@ class HistoryTab(QWidget):
     def _build_applications_page(self) -> QWidget:
         page = QWidget()
         layout = QVBoxLayout(page)
-        layout.setContentsMargins(8, 8, 8, 8)
+        layout.setContentsMargins(12, 12, 12, 12)
+        layout.setSpacing(10)
 
-        toolbar = QHBoxLayout()
+        filters = QHBoxLayout()
+        filters.setSpacing(10)
         self.status_filter = QComboBox()
         self.status_filter.addItem("All statuses", "")
         for status in ("sent", "dry_run", "skipped"):
@@ -152,34 +153,51 @@ class HistoryTab(QWidget):
         self.search_edit = QLineEdit()
         self.search_edit.setPlaceholderText("Search company, role, recipient or subject…")
         self.search_edit.setClearButtonEnabled(True)
+        filters.addWidget(self.status_filter)
+        filters.addWidget(self.search_edit, 1)
+        layout.addLayout(filters)
+
+        actions = QHBoxLayout()
+        actions.setSpacing(8)
+        self.apps_stats_label = QLabel("")
+        self.apps_stats_label.setProperty("muted", True)
         self.export_apps_btn = QPushButton("Export…")
         self.clear_apps_btn = QPushButton("Clear all…")
         self.clear_apps_btn.setProperty("danger", True)
         self.clear_apps_btn.setToolTip("Delete every application record (allows resending to everyone)")
         self.refresh_apps_btn = QPushButton("Refresh")
-        toolbar.addWidget(self.status_filter)
-        toolbar.addWidget(self.search_edit, 1)
-        toolbar.addWidget(self.export_apps_btn)
-        toolbar.addWidget(self.clear_apps_btn)
-        toolbar.addWidget(self.refresh_apps_btn)
-        layout.addLayout(toolbar)
-
-        self.apps_stats_label = QLabel("")
-        self.apps_stats_label.setProperty("muted", True)
-        layout.addWidget(self.apps_stats_label)
+        actions.addWidget(self.apps_stats_label, 1)
+        actions.addWidget(self.export_apps_btn)
+        actions.addWidget(self.clear_apps_btn)
+        actions.addWidget(self.refresh_apps_btn)
+        layout.addLayout(actions)
 
         splitter = QSplitter()
+        splitter.setChildrenCollapsible(False)
         self.apps_table = make_table(["Date", "Company", "Role", "Recipient", "Score", "Status"])
+        set_column_modes(
+            self.apps_table,
+            {
+                0: QHeaderView.ResizeMode.ResizeToContents,
+                1: QHeaderView.ResizeMode.Stretch,
+                2: QHeaderView.ResizeMode.Stretch,
+                3: QHeaderView.ResizeMode.Stretch,
+                4: QHeaderView.ResizeMode.ResizeToContents,
+                5: QHeaderView.ResizeMode.ResizeToContents,
+            },
+        )
         splitter.addWidget(self.apps_table)
 
-        details = QWidget()
+        details = QGroupBox("Selected application")
         details_layout = QVBoxLayout(details)
-        details_layout.setContentsMargins(0, 0, 0, 0)
+        details_layout.setContentsMargins(14, 14, 14, 14)
+        details_layout.setSpacing(8)
 
         subject_row = QHBoxLayout()
         subject_row.addWidget(QLabel("Subject"))
         subject_row.addStretch(1)
         self.copy_subject_btn = QPushButton("Copy")
+        self.copy_subject_btn.setFixedWidth(72)
         subject_row.addWidget(self.copy_subject_btn)
         details_layout.addLayout(subject_row)
         self.app_subject = QLineEdit()
@@ -190,13 +208,15 @@ class HistoryTab(QWidget):
         body_row.addWidget(QLabel("Body"))
         body_row.addStretch(1)
         self.copy_body_btn = QPushButton("Copy")
+        self.copy_body_btn.setFixedWidth(72)
         body_row.addWidget(self.copy_body_btn)
         details_layout.addLayout(body_row)
         self.app_body = QPlainTextEdit()
         self.app_body.setReadOnly(True)
-        details_layout.addWidget(self.app_body)
+        details_layout.addWidget(self.app_body, 1)
 
         mark_row = QHBoxLayout()
+        mark_row.setSpacing(8)
         self.mark_sent_btn = QPushButton("Mark as sent")
         self.mark_sent_btn.setToolTip(
             "Use this if the email was sent but not recorded; it will be skipped in future runs"
@@ -210,16 +230,20 @@ class HistoryTab(QWidget):
         details_layout.addLayout(mark_row)
 
         splitter.addWidget(details)
-        splitter.setSizes([600, 350])
+        splitter.setStretchFactor(0, 3)
+        splitter.setStretchFactor(1, 2)
+        splitter.setSizes([760, 420])
         layout.addWidget(splitter, 1)
         return page
 
     def _build_runs_page(self) -> QWidget:
         page = QWidget()
         layout = QVBoxLayout(page)
-        layout.setContentsMargins(8, 8, 8, 8)
+        layout.setContentsMargins(12, 12, 12, 12)
+        layout.setSpacing(10)
 
         toolbar = QHBoxLayout()
+        toolbar.setSpacing(8)
         self.run_status_filter = QComboBox()
         self.run_status_filter.addItem("All statuses", "")
         for status in ("completed", "cancelled", "failed", "running"):
@@ -233,21 +257,49 @@ class HistoryTab(QWidget):
         layout.addLayout(toolbar)
 
         splitter = QSplitter()
+        splitter.setOrientation(Qt.Orientation.Vertical)
+        splitter.setChildrenCollapsible(False)
         self.runs_table = make_table(
             ["Started", "Mode", "Min score", "Model", "Evaluated", "Sent", "Dry-run", "Skipped", "Status"]
         )
+        set_column_modes(
+            self.runs_table,
+            {
+                0: QHeaderView.ResizeMode.ResizeToContents,
+                1: QHeaderView.ResizeMode.ResizeToContents,
+                2: QHeaderView.ResizeMode.ResizeToContents,
+                3: QHeaderView.ResizeMode.Stretch,
+                4: QHeaderView.ResizeMode.ResizeToContents,
+                5: QHeaderView.ResizeMode.ResizeToContents,
+                6: QHeaderView.ResizeMode.ResizeToContents,
+                7: QHeaderView.ResizeMode.ResizeToContents,
+                8: QHeaderView.ResizeMode.ResizeToContents,
+            },
+        )
         splitter.addWidget(self.runs_table)
 
-        items_widget = QWidget()
-        items_layout = QVBoxLayout(items_widget)
-        items_layout.setContentsMargins(0, 0, 0, 0)
+        items_group = QGroupBox("Run items")
+        items_layout = QVBoxLayout(items_group)
+        items_layout.setContentsMargins(12, 12, 12, 12)
+        items_layout.setSpacing(8)
         self.run_items_table = make_table(["Company", "Role", "Recipient", "Score", "Status"])
+        set_column_modes(
+            self.run_items_table,
+            {
+                0: QHeaderView.ResizeMode.Stretch,
+                1: QHeaderView.ResizeMode.Stretch,
+                2: QHeaderView.ResizeMode.Stretch,
+                3: QHeaderView.ResizeMode.ResizeToContents,
+                4: QHeaderView.ResizeMode.ResizeToContents,
+            },
+        )
         items_layout.addWidget(self.run_items_table, 1)
 
         item_header = QHBoxLayout()
         item_header.addWidget(QLabel("Selected item"))
         item_header.addStretch(1)
         self.copy_item_btn = QPushButton("Copy")
+        self.copy_item_btn.setFixedWidth(72)
         item_header.addWidget(self.copy_item_btn)
         items_layout.addLayout(item_header)
 
@@ -256,9 +308,10 @@ class HistoryTab(QWidget):
         self.run_item_details.setPlaceholderText("Select a run item to inspect its draft or error.")
         items_layout.addWidget(self.run_item_details)
 
-        splitter.addWidget(items_widget)
-        splitter.setOrientation(Qt.Orientation.Vertical)
-        splitter.setSizes([350, 400])
+        splitter.addWidget(items_group)
+        splitter.setStretchFactor(0, 1)
+        splitter.setStretchFactor(1, 2)
+        splitter.setSizes([300, 420])
         layout.addWidget(splitter, 1)
         return page
 
@@ -290,7 +343,7 @@ class HistoryTab(QWidget):
         self.context.settingChanged.connect(self._on_setting_changed)
 
     def _on_setting_changed(self, name: str) -> None:
-        if name == "db_path":
+        if name in {"db_path", "theme"}:
             self.refresh()
 
     # -- refresh ----------------------------------------------------------

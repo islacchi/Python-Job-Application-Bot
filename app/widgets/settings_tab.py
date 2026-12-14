@@ -1,4 +1,4 @@
-"""Settings tab: paths, defaults, credentials and environment info."""
+"""Settings tab: paths, appearance, credentials and environment info."""
 
 from __future__ import annotations
 
@@ -8,17 +8,19 @@ from pathlib import Path
 from PySide6.QtCore import QThreadPool, QUrl
 from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import (
+    QApplication,
+    QComboBox,
     QFileDialog,
     QFormLayout,
-    QFrame,
     QGroupBox,
     QHBoxLayout,
     QLabel,
     QLineEdit,
     QMessageBox,
     QPushButton,
-    QScrollArea,
+    QSizePolicy,
     QSpinBox,
+    QTabWidget,
     QVBoxLayout,
     QWidget,
 )
@@ -27,6 +29,7 @@ from app import database, paths
 from app.context import AppContext
 from app.envfile import update_env_file
 from app.settings import AppSettings
+from app.theme import apply_theme
 from app.workers import TaskWorker
 from src.gmail_api import connect as connect_gmail
 from src.gmail_api import disconnect as disconnect_gmail
@@ -45,90 +48,130 @@ class SettingsTab(QWidget):
     # -- UI ---------------------------------------------------------------
     def _build_ui(self) -> None:
         outer = QVBoxLayout(self)
-        outer.setContentsMargins(0, 0, 0, 0)
+        outer.setContentsMargins(12, 12, 12, 12)
+        outer.setSpacing(8)
 
-        scroll = QScrollArea()
-        scroll.setWidgetResizable(True)
-        scroll.setFrameShape(QFrame.Shape.NoFrame)
-        outer.addWidget(scroll)
+        self.inner = QTabWidget()
+        self.inner.addTab(self._build_general_page(), "General")
+        self.inner.addTab(self._build_credentials_page(), "Credentials")
+        self.inner.addTab(self._build_gmail_api_page(), "Gmail API")
+        self.inner.addTab(self._build_environment_page(), "Environment")
+        outer.addWidget(self.inner, 1)
 
-        content = QWidget()
-        layout = QVBoxLayout(content)
-        layout.setContentsMargins(18, 18, 18, 18)
-        layout.setSpacing(12)
-        scroll.setWidget(content)
+        self.status_label = QLabel("Settings are stored in the history database.")
+        self.status_label.setProperty("muted", True)
+        self.status_label.setWordWrap(True)
+        outer.addWidget(self.status_label)
 
-        # Paths
+    @staticmethod
+    def _page_layout(page: QWidget) -> QVBoxLayout:
+        layout = QVBoxLayout(page)
+        layout.setContentsMargins(16, 16, 16, 16)
+        layout.setSpacing(14)
+        return layout
+
+    @staticmethod
+    def _form(group: QGroupBox) -> QFormLayout:
+        form = QFormLayout(group)
+        form.setHorizontalSpacing(14)
+        form.setVerticalSpacing(10)
+        return form
+
+    def _build_general_page(self) -> QWidget:
+        page = QWidget()
+        layout = self._page_layout(page)
+
         paths_group = QGroupBox("Files and database")
-        paths_form = QFormLayout(paths_group)
+        form = self._form(paths_group)
         self.resume_edit = QLineEdit()
         self.resume_btn = QPushButton("Browse…")
-        paths_form.addRow("Resume PDF:", self._with_button(self.resume_edit, self.resume_btn))
+        form.addRow("Resume PDF:", self._with_button(self.resume_edit, self.resume_btn))
         self.csv_edit = QLineEdit()
         self.csv_btn = QPushButton("Browse…")
-        paths_form.addRow("Jobs CSV:", self._with_button(self.csv_edit, self.csv_btn))
+        form.addRow("Jobs CSV:", self._with_button(self.csv_edit, self.csv_btn))
         self.db_edit = QLineEdit()
         self.db_btn = QPushButton("Browse…")
-        paths_form.addRow("Applications DB:", self._with_button(self.db_edit, self.db_btn))
+        form.addRow("Applications DB:", self._with_button(self.db_edit, self.db_btn))
         self.model_edit = QLineEdit()
         self.model_edit.setPlaceholderText(RECOMMENDED_MODEL)
-        paths_form.addRow("Gemini model:", self.model_edit)
+        form.addRow("Gemini model:", self.model_edit)
         self.score_spin = QSpinBox()
         self.score_spin.setRange(1, 100)
-        paths_form.addRow("Minimum fit score:", self.score_spin)
+        form.addRow("Minimum fit score:", self.score_spin)
         layout.addWidget(paths_group)
 
-        # Credentials
+        appearance_group = QGroupBox("Appearance")
+        appearance_form = self._form(appearance_group)
+        self.theme_combo = QComboBox()
+        self.theme_combo.addItem("Dark", "dark")
+        self.theme_combo.addItem("Light", "light")
+        appearance_form.addRow("Theme:", self.theme_combo)
+        layout.addWidget(appearance_group)
+
+        self.save_btn = QPushButton("Save settings")
+        self.save_btn.setProperty("accent", True)
+        self.reset_btn = QPushButton("Restore defaults")
+        layout.addWidget(self._button_row(self.save_btn, self.reset_btn))
+        layout.addStretch(1)
+        return page
+
+    def _build_credentials_page(self) -> QWidget:
+        page = QWidget()
+        layout = self._page_layout(page)
+
         credentials_group = QGroupBox("Credentials (.env)")
-        credentials_form = QFormLayout(credentials_group)
+        form = self._form(credentials_group)
         self.api_key_edit = QLineEdit()
         self.api_key_edit.setEchoMode(QLineEdit.EchoMode.Password)
         self.api_key_edit.setPlaceholderText("GEMINI_API_KEY")
-        credentials_form.addRow("Gemini API key:", self.api_key_edit)
+        form.addRow("Gemini API key:", self.api_key_edit)
         self.gmail_edit = QLineEdit()
         self.gmail_edit.setPlaceholderText("you@gmail.com")
-        credentials_form.addRow("Gmail address:", self.gmail_edit)
+        form.addRow("Gmail address:", self.gmail_edit)
         self.gmail_password_edit = QLineEdit()
         self.gmail_password_edit.setEchoMode(QLineEdit.EchoMode.Password)
         self.gmail_password_edit.setPlaceholderText("Gmail App Password")
-        credentials_form.addRow("Gmail app password:", self.gmail_password_edit)
+        form.addRow("Gmail app password:", self.gmail_password_edit)
         self.env_path_label = QLabel()
         self.env_path_label.setProperty("muted", True)
         self.env_path_label.setWordWrap(True)
-        credentials_form.addRow("Env file:", self.env_path_label)
+        form.addRow("Env file:", self.env_path_label)
+
         self.save_credentials_btn = QPushButton("Save credentials to .env")
-        credentials_form.addRow("", self.save_credentials_btn)
         self.test_mail_btn = QPushButton("Test Gmail login")
         self.test_mail_btn.setToolTip("Connect to Gmail SMTP and log in without sending an email")
-        credentials_form.addRow("", self.test_mail_btn)
         self.open_env_btn = QPushButton("Open .env folder")
-        credentials_form.addRow("", self.open_env_btn)
+        form.addRow(
+            "", self._button_row(self.save_credentials_btn, self.test_mail_btn, self.open_env_btn)
+        )
         layout.addWidget(credentials_group)
+        layout.addStretch(1)
+        return page
 
-        # Gmail API (OAuth2)
+    def _build_gmail_api_page(self) -> QWidget:
+        page = QWidget()
+        layout = self._page_layout(page)
+
         api_group = QGroupBox("Gmail API (OAuth2)")
-        api_form = QFormLayout(api_group)
+        form = self._form(api_group)
         self.client_secret_edit = QLineEdit()
         self.client_secret_edit.setPlaceholderText("Path to client_secret.json")
         self.client_secret_btn = QPushButton("Browse…")
-        api_form.addRow(
-            "Client secret JSON:", self._with_button(self.client_secret_edit, self.client_secret_btn)
+        form.addRow(
+            "Client secret JSON:",
+            self._with_button(self.client_secret_edit, self.client_secret_btn),
         )
         self.gmail_status_label = QLabel("Not connected.")
         self.gmail_status_label.setWordWrap(True)
-        api_form.addRow("Status:", self.gmail_status_label)
+        form.addRow("Status:", self.gmail_status_label)
 
-        api_buttons = QWidget()
-        api_buttons_layout = QHBoxLayout(api_buttons)
-        api_buttons_layout.setContentsMargins(0, 0, 0, 0)
         self.gmail_connect_btn = QPushButton("Connect Gmail…")
         self.gmail_connect_btn.setProperty("accent", True)
         self.gmail_disconnect_btn = QPushButton("Disconnect")
         self.gmail_disconnect_btn.setProperty("danger", True)
-        api_buttons_layout.addWidget(self.gmail_connect_btn)
-        api_buttons_layout.addWidget(self.gmail_disconnect_btn)
-        api_buttons_layout.addStretch(1)
-        api_form.addRow("", api_buttons)
+        form.addRow(
+            "", self._button_row(self.gmail_connect_btn, self.gmail_disconnect_btn)
+        )
 
         api_help = QLabel(
             'Create an OAuth "Desktop app" client in the '
@@ -140,46 +183,53 @@ class SettingsTab(QWidget):
         api_help.setWordWrap(True)
         api_help.setOpenExternalLinks(True)
         api_help.setProperty("muted", True)
-        api_form.addRow("", api_help)
+        form.addRow("", api_help)
         layout.addWidget(api_group)
+        layout.addStretch(1)
+        return page
 
-        # Environment
+    def _build_environment_page(self) -> QWidget:
+        page = QWidget()
+        layout = self._page_layout(page)
+
         env_group = QGroupBox("Environment")
-        env_form = QFormLayout(env_group)
+        form = self._form(env_group)
         self.data_dir_label = QLabel()
         self.data_dir_label.setWordWrap(True)
-        env_form.addRow("Data folder:", self.data_dir_label)
+        form.addRow("Data folder:", self.data_dir_label)
         self.history_db_label = QLabel()
         self.history_db_label.setWordWrap(True)
-        env_form.addRow("History DB:", self.history_db_label)
+        form.addRow("History DB:", self.history_db_label)
         self.portable_label = QLabel()
-        env_form.addRow("Portable mode:", self.portable_label)
+        form.addRow("Portable mode:", self.portable_label)
         self.open_data_btn = QPushButton("Open data folder")
-        env_form.addRow("", self.open_data_btn)
+        form.addRow("", self._button_row(self.open_data_btn))
         layout.addWidget(env_group)
-
-        buttons = QHBoxLayout()
-        self.save_btn = QPushButton("Save settings")
-        self.save_btn.setProperty("accent", True)
-        self.reset_btn = QPushButton("Restore defaults")
-        buttons.addWidget(self.save_btn)
-        buttons.addWidget(self.reset_btn)
-        buttons.addStretch(1)
-        layout.addLayout(buttons)
-
-        self.status_label = QLabel("Settings are stored in the history database.")
-        self.status_label.setProperty("muted", True)
-        self.status_label.setWordWrap(True)
-        layout.addWidget(self.status_label)
         layout.addStretch(1)
+        return page
 
     @staticmethod
     def _with_button(edit: QLineEdit, button: QPushButton) -> QWidget:
+        button.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
+        button.setMinimumWidth(88)
         container = QWidget()
         row = QHBoxLayout(container)
         row.setContentsMargins(0, 0, 0, 0)
+        row.setSpacing(8)
         row.addWidget(edit, 1)
         row.addWidget(button)
+        return container
+
+    @staticmethod
+    def _button_row(*buttons: QPushButton) -> QWidget:
+        container = QWidget()
+        row = QHBoxLayout(container)
+        row.setContentsMargins(0, 0, 0, 0)
+        row.setSpacing(8)
+        for button in buttons:
+            button.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
+            row.addWidget(button)
+        row.addStretch(1)
         return container
 
     def _connect(self) -> None:
@@ -194,6 +244,7 @@ class SettingsTab(QWidget):
         )
         self.save_btn.clicked.connect(self._save_settings)
         self.reset_btn.clicked.connect(self._restore_defaults)
+        self.theme_combo.currentIndexChanged.connect(self._theme_changed)
         self.save_credentials_btn.clicked.connect(self._save_credentials)
         self.test_mail_btn.clicked.connect(self._test_gmail_login)
         self.open_env_btn.clicked.connect(self._open_env_folder)
@@ -211,6 +262,10 @@ class SettingsTab(QWidget):
         self.db_edit.setText(settings.db_path)
         self.model_edit.setText(settings.model)
         self.score_spin.setValue(settings.min_score)
+        self.theme_combo.blockSignals(True)
+        index = self.theme_combo.findData(settings.theme)
+        self.theme_combo.setCurrentIndex(index if index >= 0 else 0)
+        self.theme_combo.blockSignals(False)
 
         self.api_key_edit.setText(os.environ.get("GEMINI_API_KEY", ""))
         self.gmail_edit.setText(os.environ.get("GMAIL_ADDRESS", ""))
@@ -246,6 +301,18 @@ class SettingsTab(QWidget):
             mapping[name].setText(str(getattr(settings, name)))
         elif name == "min_score":
             self.score_spin.setValue(settings.min_score)
+        elif name == "theme":
+            index = self.theme_combo.findData(settings.theme)
+            if index >= 0 and index != self.theme_combo.currentIndex():
+                self.theme_combo.blockSignals(True)
+                self.theme_combo.setCurrentIndex(index)
+                self.theme_combo.blockSignals(False)
+
+    def _theme_changed(self) -> None:
+        name = self.theme_combo.currentData() or "dark"
+        self.context.update_setting("theme", name)
+        apply_theme(QApplication.instance(), name)
+        self.status_label.setText(f"{name.capitalize()} theme applied.")
 
     def _browse(self, target: QLineEdit, file_filter: str, open_file: bool) -> None:
         start = target.text().strip() or str(Path.home())
@@ -275,8 +342,8 @@ class SettingsTab(QWidget):
         answer = QMessageBox.question(
             self,
             "Restore defaults",
-            "Reset paths, model and score to their defaults? "
-            "Nothing is saved until you press Save settings.",
+            "Reset paths, model, score and theme to their defaults? "
+            "Nothing is saved until you press Save settings (the theme applies immediately).",
         )
         if answer != QMessageBox.StandardButton.Yes:
             return
@@ -286,6 +353,10 @@ class SettingsTab(QWidget):
         self.db_edit.setText(defaults.db_path)
         self.model_edit.setText(defaults.model)
         self.score_spin.setValue(defaults.min_score)
+        self.theme_combo.blockSignals(True)
+        self.theme_combo.setCurrentIndex(self.theme_combo.findData(defaults.theme))
+        self.theme_combo.blockSignals(False)
+        apply_theme(QApplication.instance(), defaults.theme)
         self.status_label.setText("Defaults loaded. Press Save settings to apply them.")
 
     def _save_credentials(self) -> None:

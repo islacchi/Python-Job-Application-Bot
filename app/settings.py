@@ -40,6 +40,7 @@ def _default_client_secret() -> str:
 
 
 DELIVERY_CHOICES = {"auto", "gmail_api", "smtp"}
+THEME_CHOICES = {"dark", "light"}
 
 
 @dataclass
@@ -53,6 +54,7 @@ class AppSettings:
     min_score: int = 70
     delivery: str = "auto"  # auto | gmail_api | smtp
     gmail_client_secret: str = field(default_factory=_default_client_secret)
+    theme: str = "dark"  # dark | light
 
     @classmethod
     def load(cls, conn: sqlite3.Connection) -> "AppSettings":
@@ -77,6 +79,8 @@ class AppSettings:
                     values[item.name] = raw.strip()
             elif item.name == "delivery":
                 values[item.name] = raw if raw in DELIVERY_CHOICES else defaults.delivery
+            elif item.name == "theme":
+                values[item.name] = raw if raw in THEME_CHOICES else defaults.theme
             else:
                 values[item.name] = raw
         settings = cls(

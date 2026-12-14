@@ -37,12 +37,12 @@ def main(argv: list[str] | None = None) -> int:
     app.setApplicationName(APP_NAME)
     app.setApplicationVersion(__version__)
     app.setOrganizationName("JobApplyBot")
-    apply_theme(app)
 
     paths.ensure_app_data_dir()
     history = database.init_history_db(paths.history_db_path())
     try:
         settings = AppSettings.load(history)
+        apply_theme(app, settings.theme)
         context = AppContext(settings, history)
         window = MainWindow(context)
         window.show()

@@ -1,297 +1,132 @@
-"""Dark Qt theme for the desktop application."""
+"""Dark and light Qt themes for the desktop application."""
 
 from __future__ import annotations
+
+from dataclasses import asdict, dataclass
 
 from PySide6.QtGui import QColor, QPalette
 from PySide6.QtWidgets import QApplication
 
-# Core palette
-BACKGROUND = "#1b1d21"
-SURFACE = "#24262b"
-SURFACE_ALT = "#2b2e34"
-BORDER = "#3a3e46"
-TEXT = "#e8e9ec"
-TEXT_MUTED = "#9aa0aa"
-ACCENT = "#4f8cff"
-ACCENT_HOVER = "#6a9dff"
-ACCENT_PRESSED = "#3b74e0"
-SUCCESS = "#3fb950"
-WARNING = "#d29922"
-DANGER = "#f85149"
-
-STYLESHEET = f"""
-QWidget {{
-    background-color: {BACKGROUND};
-    color: {TEXT};
-    font-size: 13px;
-}}
-QMainWindow, QDialog {{
-    background-color: {BACKGROUND};
-}}
-QTabWidget::pane {{
-    border: 1px solid {BORDER};
-    border-radius: 8px;
-    background-color: {SURFACE};
-    top: -1px;
-}}
-QTabBar::tab {{
-    background: transparent;
-    color: {TEXT_MUTED};
-    padding: 9px 18px;
-    margin-right: 4px;
-    border: 1px solid transparent;
-    border-top-left-radius: 7px;
-    border-top-right-radius: 7px;
-}}
-QTabBar::tab:hover {{
-    color: {TEXT};
-    background: {SURFACE_ALT};
-}}
-QTabBar::tab:selected {{
-    color: {TEXT};
-    background: {SURFACE};
-    border: 1px solid {BORDER};
-    border-bottom-color: {SURFACE};
-}}
-QGroupBox {{
-    border: 1px solid {BORDER};
-    border-radius: 8px;
-    margin-top: 12px;
-    padding: 12px 10px 10px 10px;
-    font-weight: 600;
-}}
-QGroupBox::title {{
-    subcontrol-origin: margin;
-    left: 10px;
-    padding: 0 5px;
-    color: {TEXT_MUTED};
-}}
-QLabel {{
-    background: transparent;
-}}
-QLabel[muted="true"] {{
-    color: {TEXT_MUTED};
-}}
-QLineEdit, QPlainTextEdit, QTextEdit, QSpinBox, QComboBox {{
-    background-color: {SURFACE_ALT};
-    border: 1px solid {BORDER};
-    border-radius: 6px;
-    padding: 5px 7px;
-    selection-background-color: {ACCENT};
-}}
-QLineEdit:focus, QPlainTextEdit:focus, QTextEdit:focus, QSpinBox:focus, QComboBox:focus {{
-    border-color: {ACCENT};
-}}
-QLineEdit:disabled, QPlainTextEdit:disabled, QSpinBox:disabled, QComboBox:disabled {{
-    color: {TEXT_MUTED};
-    background-color: {BACKGROUND};
-}}
-QComboBox::drop-down {{
-    border: none;
-    width: 22px;
-}}
-QComboBox QAbstractItemView {{
-    background-color: {SURFACE_ALT};
-    border: 1px solid {BORDER};
-    selection-background-color: {ACCENT};
-}}
-QPushButton {{
-    background-color: {SURFACE_ALT};
-    border: 1px solid {BORDER};
-    border-radius: 6px;
-    padding: 6px 14px;
-    min-height: 18px;
-}}
-QPushButton:hover {{
-    border-color: {ACCENT};
-}}
-QPushButton:pressed {{
-    background-color: {BACKGROUND};
-}}
-QPushButton:disabled {{
-    color: {TEXT_MUTED};
-    border-color: {BORDER};
-}}
-QPushButton[accent="true"] {{
-    background-color: {ACCENT};
-    border-color: {ACCENT};
-    color: #ffffff;
-    font-weight: 600;
-}}
-QPushButton[accent="true"]:hover {{
-    background-color: {ACCENT_HOVER};
-    border-color: {ACCENT_HOVER};
-}}
-QPushButton[accent="true"]:pressed {{
-    background-color: {ACCENT_PRESSED};
-}}
-QPushButton[danger="true"] {{
-    color: {DANGER};
-    border-color: {DANGER};
-}}
-QCheckBox, QRadioButton {{
-    background: transparent;
-    spacing: 7px;
-}}
-QCheckBox::indicator, QRadioButton::indicator {{
-    width: 15px;
-    height: 15px;
-    border: 1px solid {BORDER};
-    border-radius: 4px;
-    background: {SURFACE_ALT};
-}}
-QRadioButton::indicator {{
-    border-radius: 8px;
-}}
-QCheckBox::indicator:checked, QRadioButton::indicator:checked {{
-    background: {ACCENT};
-    border-color: {ACCENT};
-}}
-QTableWidget, QTableView, QListWidget, QTreeWidget {{
-    background-color: {SURFACE};
-    alternate-background-color: {SURFACE_ALT};
-    border: 1px solid {BORDER};
-    border-radius: 8px;
-    gridline-color: {BORDER};
-    selection-background-color: {ACCENT};
-    selection-color: #ffffff;
-}}
-QHeaderView::section {{
-    background-color: {SURFACE_ALT};
-    color: {TEXT_MUTED};
-    border: none;
-    border-bottom: 1px solid {BORDER};
-    padding: 6px 8px;
-    font-weight: 600;
-}}
-QTableCornerButton::section {{
-    background-color: {SURFACE_ALT};
-    border: none;
-}}
-QProgressBar {{
-    background-color: {SURFACE_ALT};
-    border: 1px solid {BORDER};
-    border-radius: 6px;
-    text-align: center;
-    height: 16px;
-}}
-QProgressBar::chunk {{
-    background-color: {ACCENT};
-    border-radius: 5px;
-}}
-QScrollBar:vertical {{
-    background: transparent;
-    width: 11px;
-    margin: 2px;
-}}
-QScrollBar::handle:vertical {{
-    background: {BORDER};
-    min-height: 28px;
-    border-radius: 4px;
-}}
-QScrollBar::handle:vertical:hover {{
-    background: {TEXT_MUTED};
-}}
-QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical {{
-    height: 0;
-}}
-QScrollBar:horizontal {{
-    background: transparent;
-    height: 11px;
-    margin: 2px;
-}}
-QScrollBar::handle:horizontal {{
-    background: {BORDER};
-    min-width: 28px;
-    border-radius: 4px;
-}}
-QScrollBar::handle:horizontal:hover {{
-    background: {TEXT_MUTED};
-}}
-QScrollBar::add-line:horizontal, QScrollBar::sub-line:horizontal {{
-    width: 0;
-}}
-QSplitter::handle {{
-    background: {BORDER};
-    width: 1px;
-    height: 1px;
-}}
-QStatusBar {{
-    background: {SURFACE};
-    border-top: 1px solid {BORDER};
-    color: {TEXT_MUTED};
-}}
-QMenuBar {{
-    background: {SURFACE};
-    border-bottom: 1px solid {BORDER};
-}}
-QMenuBar::item {{
-    padding: 5px 10px;
-    background: transparent;
-}}
-QMenuBar::item:selected {{
-    background: {SURFACE_ALT};
-    border-radius: 4px;
-}}
-QMenu {{
-    background: {SURFACE};
-    border: 1px solid {BORDER};
-    padding: 4px;
-}}
-QMenu::item {{
-    padding: 6px 22px 6px 12px;
-    border-radius: 4px;
-}}
-QMenu::item:selected {{
-    background: {ACCENT};
-    color: #ffffff;
-}}
-QLabel[statValue="true"] {{
-    font-size: 20px;
-    font-weight: 700;
-    color: {TEXT};
-    background: transparent;
-}}
-QFrame[stat="true"] {{
-    background-color: {SURFACE_ALT};
-    border: 1px solid {BORDER};
-    border-radius: 8px;
-}}
-QToolTip {{
-    background: {SURFACE_ALT};
-    color: {TEXT};
-    border: 1px solid {BORDER};
-    padding: 4px;
-}}
-QMessageBox {{
-    background: {SURFACE};
-}}
-"""
+from app.theme_qss import TEMPLATE
 
 
-def dark_palette() -> QPalette:
-    palette = QPalette()
-    palette.setColor(QPalette.ColorRole.Window, QColor(BACKGROUND))
-    palette.setColor(QPalette.ColorRole.WindowText, QColor(TEXT))
-    palette.setColor(QPalette.ColorRole.Base, QColor(SURFACE))
-    palette.setColor(QPalette.ColorRole.AlternateBase, QColor(SURFACE_ALT))
-    palette.setColor(QPalette.ColorRole.ToolTipBase, QColor(SURFACE_ALT))
-    palette.setColor(QPalette.ColorRole.ToolTipText, QColor(TEXT))
-    palette.setColor(QPalette.ColorRole.Text, QColor(TEXT))
-    palette.setColor(QPalette.ColorRole.Button, QColor(SURFACE_ALT))
-    palette.setColor(QPalette.ColorRole.ButtonText, QColor(TEXT))
-    palette.setColor(QPalette.ColorRole.BrightText, QColor(DANGER))
-    palette.setColor(QPalette.ColorRole.Link, QColor(ACCENT))
-    palette.setColor(QPalette.ColorRole.Highlight, QColor(ACCENT))
-    palette.setColor(QPalette.ColorRole.HighlightedText, QColor("#ffffff"))
-    palette.setColor(QPalette.ColorRole.PlaceholderText, QColor(TEXT_MUTED))
-    palette.setColor(QPalette.ColorGroup.Disabled, QPalette.ColorRole.Text, QColor(TEXT_MUTED))
-    palette.setColor(QPalette.ColorGroup.Disabled, QPalette.ColorRole.ButtonText, QColor(TEXT_MUTED))
-    return palette
+@dataclass(frozen=True)
+class Palette:
+    """Named colors used by the stylesheet and the widgets."""
+
+    name: str
+    background: str
+    surface: str
+    surface_alt: str
+    border: str
+    text: str
+    text_muted: str
+    accent: str
+    accent_hover: str
+    accent_pressed: str
+    success: str
+    warning: str
+    danger: str
 
 
-def apply_theme(app: QApplication) -> None:
-    """Apply the Fusion style, dark palette and stylesheet to ``app``."""
+DARK = Palette(
+    name="dark",
+    background="#1b1d21",
+    surface="#24262b",
+    surface_alt="#2b2e34",
+    border="#3a3e46",
+    text="#e8e9ec",
+    text_muted="#9aa0aa",
+    accent="#4f8cff",
+    accent_hover="#6a9dff",
+    accent_pressed="#3b74e0",
+    success="#3fb950",
+    warning="#d29922",
+    danger="#f85149",
+)
+
+LIGHT = Palette(
+    name="light",
+    background="#f3f4f6",
+    surface="#ffffff",
+    surface_alt="#eceef2",
+    border="#c8cdd5",
+    text="#1f2328",
+    text_muted="#5b6270",
+    accent="#2563eb",
+    accent_hover="#3b7bf0",
+    accent_pressed="#1d4ed8",
+    success="#1a7f37",
+    warning="#9a6700",
+    danger="#cf222e",
+)
+
+THEMES = {"dark": DARK, "light": LIGHT}
+_current = DARK
+
+
+def palette(name: str) -> Palette:
+    """Return the palette for ``name`` (dark when unknown)."""
+    return THEMES.get((name or "").lower(), DARK)
+
+
+def current_palette() -> Palette:
+    return _current
+
+
+def stylesheet(name: str = "dark") -> str:
+    return TEMPLATE.substitute(asdict(palette(name)))
+
+
+def status_color(status: str, palette_name: str | None = None) -> str:
+    """Foreground color for an application/run/outcome status."""
+    p = palette(palette_name) if palette_name else _current
+    return {
+        "sent": p.success,
+        "completed": p.success,
+        "dry_run": p.accent,
+        "running": p.accent,
+        "skipped": p.text_muted,
+        "error": p.danger,
+        "failed": p.danger,
+        "cancelled": p.warning,
+        "quit": p.warning,
+    }.get(status, p.text)
+
+
+def log_color(level: str, palette_name: str | None = None) -> str:
+    """Foreground color for a log level."""
+    p = palette(palette_name) if palette_name else _current
+    return {"error": p.danger, "warning": p.warning, "success": p.success}.get(level, p.text)
+
+
+def qt_palette(p: Palette) -> QPalette:
+    result = QPalette()
+    result.setColor(QPalette.ColorRole.Window, QColor(p.background))
+    result.setColor(QPalette.ColorRole.WindowText, QColor(p.text))
+    result.setColor(QPalette.ColorRole.Base, QColor(p.surface))
+    result.setColor(QPalette.ColorRole.AlternateBase, QColor(p.surface_alt))
+    result.setColor(QPalette.ColorRole.ToolTipBase, QColor(p.surface_alt))
+    result.setColor(QPalette.ColorRole.ToolTipText, QColor(p.text))
+    result.setColor(QPalette.ColorRole.Text, QColor(p.text))
+    result.setColor(QPalette.ColorRole.Button, QColor(p.surface_alt))
+    result.setColor(QPalette.ColorRole.ButtonText, QColor(p.text))
+    result.setColor(QPalette.ColorRole.BrightText, QColor(p.danger))
+    result.setColor(QPalette.ColorRole.Link, QColor(p.accent))
+    result.setColor(QPalette.ColorRole.Highlight, QColor(p.accent))
+    result.setColor(QPalette.ColorRole.HighlightedText, QColor("#ffffff"))
+    result.setColor(QPalette.ColorRole.PlaceholderText, QColor(p.text_muted))
+    result.setColor(QPalette.ColorGroup.Disabled, QPalette.ColorRole.Text, QColor(p.text_muted))
+    result.setColor(
+        QPalette.ColorGroup.Disabled, QPalette.ColorRole.ButtonText, QColor(p.text_muted)
+    )
+    return result
+
+
+def apply_theme(app: QApplication, name: str = "dark") -> None:
+    """Apply a theme to the whole application."""
+    global _current
+    _current = palette(name)
     app.setStyle("Fusion")
-    app.setPalette(dark_palette())
-    app.setStyleSheet(STYLESHEET)
+    app.setPalette(qt_palette(_current))
+    app.setStyleSheet(stylesheet(_current.name))

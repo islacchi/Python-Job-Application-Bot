@@ -370,6 +370,40 @@ def test_history_delete_record(qapp, context, monkeypatch):
     window.close()
 
 
+def test_settings_has_section_tabs(qapp, context):
+    window = MainWindow(context)
+    tab = window.settings_tab
+    titles = [tab.inner.tabText(index) for index in range(tab.inner.count())]
+    assert titles == ["General", "Credentials", "Gmail API", "Environment"]
+    window.close()
+
+
+def test_settings_theme_toggle(qapp, context, monkeypatch):
+    from app.widgets import settings_tab as module
+
+    calls = []
+    monkeypatch.setattr(module, "apply_theme", lambda app, name: calls.append(name))
+    window = MainWindow(context)
+    tab = window.settings_tab
+    tab.theme_combo.setCurrentIndex(tab.theme_combo.findData("light"))
+    assert context.settings.theme == "light"
+    assert calls == ["light"]
+
+    tab.theme_combo.setCurrentIndex(tab.theme_combo.findData("dark"))
+    assert context.settings.theme == "dark"
+    assert calls == ["light", "dark"]
+    window.close()
+
+
+def test_history_layout_has_details_group(qapp, context):
+    from PySide6.QtWidgets import QGroupBox
+
+    window = MainWindow(context)
+    groups = window.history_tab.findChildren(QGroupBox)
+    assert any(group.title() == "Selected application" for group in groups)
+    window.close()
+
+
 def test_run_tab_effective_delivery(qapp, context, tmp_path, monkeypatch):
     from app import paths
 

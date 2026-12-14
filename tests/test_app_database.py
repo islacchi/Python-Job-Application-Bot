@@ -150,3 +150,16 @@ def test_app_settings_keeps_custom_model(conn, monkeypatch):
     monkeypatch.setenv("GEMINI_MODEL", "")
     database.set_setting(conn, "app.model", "gemini-custom")
     assert AppSettings.load(conn).model == "gemini-custom"
+
+
+def test_app_settings_theme_roundtrip(conn):
+    settings = AppSettings.load(conn)
+    assert settings.theme == "dark"
+    settings.theme = "light"
+    settings.save(conn)
+    assert AppSettings.load(conn).theme == "light"
+
+
+def test_app_settings_rejects_invalid_theme(conn):
+    database.set_setting(conn, "app.theme", "neon")
+    assert AppSettings.load(conn).theme == "dark"
