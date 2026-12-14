@@ -377,38 +377,12 @@ class SettingsTab(QWidget):
             "GMAIL_APP_PASSWORD": self.gmail_password_edit.text().strip(),
         }
         env_path = paths.env_file_path()
-        stored_securely = False
-        if credentials_store.available():
-            stored_securely = all(
-                credentials_store.set_secret(name, updates[name])
-                for name in credentials_store.SECRET_FIELDS
-            )
         try:
-            if stored_securely:
-                # Secrets live in the OS keychain; keep only the address in .env.
-                env_updates = {
-                    "GEMINI_API_KEY": "",
-                    "GMAIL_APP_PASSWORD": "",
-                    "GMAIL_ADDRESS": updates["GMAIL_ADDRESS"],
-                }
-            else:
-                env_updates = updates
-            update_env_file(env_path, env_updates)
+            message = credentials_store.persist_credentials(updates, env_path)
         except OSError as exc:
             QMessageBox.critical(self, "Credentials", f"Could not write {env_path}:\n{exc}")
             return
-        for key, value in updates.items():
-            if value:
-                os.environ[key] = value
-            else:
-                os.environ.pop(key, None)
-        if stored_securely:
-            backend = credentials_store.backend_name()
-            self.status_label.setText(
-                f"API key and app password saved to {backend}; address saved to {env_path}."
-            )
-        else:
-            self.status_label.setText(f"Credentials saved to {env_path}.")
+        self.status_label.setText(message)
 
     def _open_data_folder(self) -> None:
         folder = paths.ensure_app_data_dir()

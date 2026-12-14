@@ -8,6 +8,7 @@ from PySide6.QtWidgets import QLabel, QMainWindow, QMessageBox, QTabWidget
 from app import database, paths
 from app.context import AppContext
 from app.version import APP_NAME, __version__
+from app.validation import Issue, validate_config
 from app.widgets.history_tab import HistoryTab
 from app.widgets.jobs_tab import JobsTab
 from app.widgets.resume_tab import ResumeTab
@@ -114,6 +115,9 @@ class MainWindow(QMainWindow):
         data_action = QAction("Open data folder", self)
         data_action.triggered.connect(self._open_data_folder)
         help_menu.addAction(data_action)
+        check_action = QAction("Check configuration", self)
+        check_action.triggered.connect(self.check_configuration)
+        help_menu.addAction(check_action)
         about_action = QAction("About", self)
         about_action.triggered.connect(self._show_about)
         help_menu.addAction(about_action)
@@ -124,6 +128,37 @@ class MainWindow(QMainWindow):
 
         folder = paths.ensure_app_data_dir()
         QDesktopServices.openUrl(QUrl.fromLocalFile(str(folder)))
+
+    # -- configuration ----------------------------------------------------
+    def set_configuration_issues(self, issues: list[Issue]) -> None:
+        errors = [issue for issue in issues if issue.level == "error"]
+        warnings = [issue for issue in issues if issue.level == "warning"]
+        if errors:
+            self.statusBar().showMessage(
+                f"Configuration: {len(errors)} error(s), {len(warnings)} warning(s) "
+                "— see Help → Check configuration"
+            )
+        elif warnings:
+            self.statusBar().showMessage(
+                f"Configuration: {len(warnings)} warning(s) "
+                "— see Help → Check configuration"
+            )
+
+    def check_configuration(self) -> list[Issue]:
+        issues = validate_config(self.context.settings)
+        if not issues:
+            QMessageBox.information(
+                self, "Configuration", "Everything looks configured."
+            )
+        else:
+            text = "\n".join(f"• {issue}" for issue in issues)
+            QMessageBox.warning(
+                self,
+                "Configuration",
+                f"{text}\n\nOpen Settings to fix these.",
+            )
+        self.set_configuration_issues(issues)
+        return issues
 
     def _show_about(self) -> None:
         QMessageBox.about(

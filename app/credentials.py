@@ -6,6 +6,7 @@ Falls back to the plaintext ``.env`` file when no keyring backend is available.
 from __future__ import annotations
 
 import os
+from pathlib import Path
 from typing import Optional
 
 SERVICE = "JobApplyBot"
@@ -80,3 +81,36 @@ def load_into_environment(fields: tuple[str, ...] = SECRET_FIELDS) -> list[str]:
             os.environ[name] = value
             loaded.append(name)
     return loaded
+
+
+def persist_credentials(updates: dict[str, str], env_path: str | Path) -> str:
+    """Save credentials to the keychain when possible, else to ``.env``.
+
+    Returns a human-readable status message. Raises OSError if the env file
+    cannot be written.
+    """
+    from app.envfile import update_env_file
+
+    stored_securely = False
+    if available():
+        stored_securely = all(
+            set_secret(name, updates.get(name, "")) for name in SECRET_FIELDS
+        )
+    if stored_securely:
+        # Secrets live in the OS keychain; keep only the address in .env.
+        env_updates = {
+            "GEMINI_API_KEY": "",
+            "GMAIL_APP_PASSWORD": "",
+            "GMAIL_ADDRESS": updates.get("GMAIL_ADDRESS", ""),
+        }
+    else:
+        env_updates = dict(updates)
+    update_env_file(env_path, env_updates)
+    for key, value in updates.items():
+        if value:
+            os.environ[key] = value
+        else:
+            os.environ.pop(key, None)
+    if stored_securely:
+        return f"API key and app password saved to {backend_name()}; address saved to {env_path}."
+    return f"Credentials saved to {env_path}."

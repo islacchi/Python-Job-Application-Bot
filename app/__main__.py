@@ -123,6 +123,13 @@ def main(argv: list[str] | None = None) -> int:
         context = AppContext(settings, history)
         window = MainWindow(context)
         window.show()
+        from app.widgets.first_run import FirstRunDialog
+
+        if database.get_setting(history, "app.onboarded") is None:
+            FirstRunDialog(context, window).exec()
+        from app.validation import validate_config
+
+        window.set_configuration_issues(validate_config(context.settings))
         get_logger("app").info("Started %s %s", APP_NAME, __version__)
         return app.exec()
     finally:

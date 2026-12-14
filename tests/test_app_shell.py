@@ -3,34 +3,10 @@
 from __future__ import annotations
 
 import pytest
-from PySide6.QtWidgets import QApplication
 
 from app import database
-from app.context import AppContext
 from app.main_window import MainWindow
-from app.settings import AppSettings
 from app.widgets.draft_dialog import DraftDialog
-
-
-@pytest.fixture(scope="module")
-def qapp():
-    app = QApplication.instance() or QApplication([])
-    yield app
-
-
-@pytest.fixture()
-def context(tmp_path, monkeypatch):
-    monkeypatch.setenv("JOB_APPLY_BOT_PORTABLE", "1")
-    conn = database.init_history_db(tmp_path / "history.db")
-    settings = AppSettings(
-        resume_path=str(tmp_path / "resume.pdf"),
-        csv_path=str(tmp_path / "jobs.csv"),
-        db_path=str(tmp_path / "applications.db"),
-    )
-    ctx = AppContext(settings, conn)
-    yield ctx
-    ctx.close()
-    conn.close()
 
 
 def test_main_window_builds(qapp, context):
@@ -50,6 +26,22 @@ def test_main_window_menus_and_mode(qapp, context):
     menus = [action.text() for action in window.menuBar().actions()]
     assert {"&File", "&Run", "&View", "&Help"} <= set(menus)
     assert window.mode_label.text().split(" · ")[0] in {"Development", "Installed", "Portable"}
+    window.close()
+
+
+def test_configuration_issues_in_status_bar(qapp, context):
+    from app.validation import Issue
+
+    window = MainWindow(context)
+    window.set_configuration_issues(
+        [Issue("error", "GEMINI_API_KEY", "Gemini API key is missing.")]
+    )
+    message = window.statusBar().currentMessage()
+    assert "1 error" in message
+    assert "Check configuration" in message
+
+    window.set_configuration_issues([Issue("warning", "csv_path", "Jobs CSV not found")])
+    assert "1 warning" in window.statusBar().currentMessage()
     window.close()
 
 
