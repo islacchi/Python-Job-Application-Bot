@@ -13,15 +13,18 @@ It reads a resume PDF, compares it against job rows from a CSV, asks Gemini to s
 
 ## Features
 
-- Native dark-themed desktop UI (PySide6): resume preview with drag-drop, sortable/filterable jobs table with description editor, background batch runs with live stats and draft review, exportable history and settings
+- Native desktop UI (PySide6, dark and light themes): resume preview with drag-drop, sortable/filterable jobs table with description editor, background batch runs with live stats and draft review, exportable history and settings
 - Keyboard shortcuts and menu actions for the common workflows
 - Multi-tier resume extraction with fallback: `pypdf` -> `pdfplumber` -> Tesseract OCR (`pdf2image` + `pytesseract`)
 - SHA-256 resume caching in SQLite (avoids re-parsing/OCR when the same PDF is used again)
-- Gemini-powered job evaluation + draft generation (strict JSON response)
+- Gemini-powered job evaluation + draft generation (strict JSON response) with retry/backoff and a persistent response cache
 - Gmail SMTP send with resume PDF attachment (SSL on 465, STARTTLS fallback on 587), or Gmail API sending over HTTPS with OAuth2
-- SQLite tracking + deduplication (skips recipients already marked `sent`)
+- SQLite tracking + deduplication (skips recipients already marked `sent`) plus pipeline stages, notes, follow-up reminders, IMAP reply detection and a suppression list
+- Scheduling, named resume profiles, cover-letter tone/length, bounded parallel evaluation, send throttling and a daily cap
+- Reliability: atomic file writes, WAL + indexes, transactional schema migrations, rotating database backups, interrupted-run recovery, rotating logs and a crash reporter
+- Security: prompt-injection guards, OS keychain credential storage, single-instance guard, optional update check
 - CLI flags for resume path, CSV path, score threshold, dry-run/send, interactive approval, and forced OCR
-- Windows packaging: PyInstaller onedir bundle, Inno Setup installer, portable ZIP
+- Windows packaging: PyInstaller onedir bundle, Inno Setup installer, portable ZIP, optional Authenticode signing
 
 ## Project structure
 
@@ -33,27 +36,43 @@ It reads a resume PDF, compares it against job rows from a CSV, asks Gemini to s
 ├── app/                      # PySide6 desktop application
 │   ├── __main__.py           # Desktop entrypoint (python -m app)
 │   ├── main_window.py        # Tabbed main window
-│   ├── theme.py              # Dark Qt stylesheet/palette
-│   ├── database.py           # history.db storage (runs, settings, geometry)
+│   ├── theme.py              # Dark/light Qt palettes + shared stylesheet
+│   ├── theme_qss.py          # Tokenized Qt stylesheet template
+│   ├── database.py           # history.db storage (runs, schedules, settings, geometry)
 │   ├── settings.py           # Persisted desktop preferences
 │   ├── context.py            # Shared state between tabs
 │   ├── workers.py            # QThreadPool batch/task workers
-│   └── widgets/              # Resume, Jobs, Run, History, Settings tabs + draft dialog
+│   ├── backups.py            # Rotating SQLite backups
+│   ├── credentials.py        # OS keychain storage (+ .env fallback)
+│   ├── logging_setup.py      # Rotating logs + crash hooks
+│   ├── replies.py            # IMAP reply detection
+│   ├── scheduler.py          # Persisted scheduled runs
+│   ├── single_instance.py    # One-window guard
+│   ├── updates.py            # Optional update check
+│   ├── validation.py         # Startup configuration checks
+│   └── widgets/              # Resume, Jobs, Run, History, Settings tabs + dialogs
 ├── src/
 │   ├── __init__.py
 │   ├── batch.py              # Reusable batch pipeline (CLI + UI)
-│   ├── db.py                 # SQLite init, dedupe checks, logging, resume cache
+│   ├── db.py                 # SQLite schema/migrations, tracking, cache, suppression
+│   ├── migrations.py         # Transactional PRAGMA user_version migrations
+│   ├── fsutil.py             # Atomic writes + file permission hardening
+│   ├── errors.py             # Error taxonomy and classification
+│   ├── gmail_api.py          # Gmail API sending with OAuth2
 │   ├── resume_parser.py      # Multi-tier PDF extractor + SHA-256 cache
-│   ├── llm_matcher.py        # Gemini matcher (dynamic JSON output)
-│   └── mailer.py             # Gmail SMTP_SSL sender with PDF attachment
+│   ├── llm_matcher.py        # Gemini matcher (prompt, retries, cache keys)
+│   └── mailer.py             # Gmail SMTP sender with fallback
 ├── assets/                   # App icon
-├── installer/                # Inno Setup script + version info
-├── tools/                    # Icon generation helper
+├── installer/                # Inno Setup script, version info (generated)
+├── tools/                    # Icon generation + version sync
+├── .github/workflows/ci.yml   # Windows CI (ruff, mypy, pytest, PyInstaller)
 ├── main.py                   # CLI entrypoint
 ├── desktop.py                # Desktop launcher (used by PyInstaller)
 ├── JobApplyBot.spec          # PyInstaller build spec
-├── build.ps1                 # Build bundle (+ optional installer)
+├── build.ps1                 # Build bundle (+ optional installer/signing)
 ├── package_portable.ps1      # Build portable ZIP
+├── pyproject.toml            # Ruff, mypy, pytest and coverage config
+├── requirements.lock         # Pinned full environment
 ├── .env.example              # Environment variable template
 ├── requirements.txt
 └── README.md
@@ -255,11 +274,11 @@ python -m app
 
 The desktop app wraps the same pipeline in a native Qt UI:
 
-- **Resume**: pick (or drag in) a resume PDF, optionally force OCR, extract and preview the text in the background.
+- **Resume**: pick (or drag in) a resume PDF, optionally force OCR, extract and preview the text in the background. Named **profiles** let you switch between multiple resume files.
 - **Jobs**: load the CSV into a sortable, filterable table (or drag the file onto the tab), edit cells inline, open long descriptions in a dedicated editor, duplicate/remove rows, and save back with validation (required fields + duplicate HR emails).
-- **Run**: choose model and minimum score, run in dry-run or send mode, optionally review every draft (with editable subject/body) before it is sent. Runs happen in a background thread with stat cards, a live job-results table, elapsed timer, progress bar, and a capped log you can copy or save.
-- **History**: debounced search, status filters, all-time totals, copyable drafts, “mark as sent” recovery, delete/clear application records (to allow resending), and CSV export for both applications and run items.
-- **Settings**: paths, model/score defaults, Gmail/Gemini credentials, a Gmail login test, and environment info.
+- **Run**: choose model, minimum score, cover-letter tone/length, delivery method, evaluation workers, send delay and daily cap. Run in dry-run or send mode, optionally review every draft (with editable subject/body). Runs happen in a background thread with stat cards, a live job-results table, elapsed timer, progress bar, and a capped log you can copy or save. **Schedule…** queues a run for later.
+- **History**: debounced search, status/stage filters, follow-up-due filter, pagination, all-time totals, copyable drafts, tracking (stage, notes, follow-up date), “mark as sent”, delete/clear records, suppression, IMAP reply check, and CSV export for applications and run items.
+- **Settings**: paths and defaults, dark/light theme, resume suppression list, Gmail/SMTP credentials, Gmail API OAuth connect/disconnect, and environment info.
 
 Common shortcuts: `Ctrl+O` open jobs CSV, `Ctrl+S` save jobs CSV, `Ctrl+R` start run, `Ctrl+.` stop run, `Ctrl+1…5` switch tabs.
 
@@ -271,9 +290,18 @@ Where data lives:
 - **Portable build** (`portable.flag` next to the executable, or `JOB_APPLY_BOT_PORTABLE=1`): everything lives in `data\` next to the executable.
 - **Development**: `data\` in the repo and `.env` in the project root.
 
-Credentials can be saved from the Settings tab or edited in `.env` directly.
+Credentials can be saved from the Settings tab or edited in `.env` directly. On Windows the Gemini key and Gmail App Password are stored in the **Windows Credential Manager** when available, falling back to `.env`.
 
-### 6.1 Gmail API (OAuth2) instead of SMTP
+### 6.1 Reliability, logs and backups
+
+- Both SQLite databases use WAL mode with indexes, transactional schema migrations (`PRAGMA user_version`) and automatic startup backups in `backups\` (7 kept, per database).
+- The History tab can mark, delete or clear application records; a backup is taken before clearing everything.
+- Runs interrupted by a crash are marked failed on the next launch, and the History tab can reuse a past run's settings.
+- Rotating logs live in `logs\app.log` (2 MB × 5). Uncaught errors are logged and shown in a crash dialog.
+- Gemini calls retry transient errors with exponential backoff, and evaluations are cached by prompt version + resume + job + model + tone/length.
+- Set `JOB_APPLY_BOT_UPDATE_URL` to a JSON manifest (`{"version", "url", "notes"}`) or a GitHub latest-release API URL to enable the update check.
+
+### 6.2 Gmail API (OAuth2) instead of SMTP
 
 When App Passwords are unavailable (or SMTP is blocked), the app can send through the Gmail API over HTTPS:
 
@@ -298,9 +326,21 @@ Build commands:
 
 ```powershell
 .\build.ps1               # tests + PyInstaller onedir bundle -> dist\JobApplyBot\JobApplyBot.exe
-.\build.ps1 -Installer     # also compiles installer\Output\JobApplyBot-Setup-1.0.0.exe
+.\build.ps1 -Installer     # also compiles installer\Output\JobApplyBot-Setup-<version>.exe
 .\package_portable.ps1     # bundle + portable flag/data -> dist\JobApplyBot-portable.zip
 ```
+
+The version lives in `app/version.py`; the build syncs it into `installer/version.iss` and `installer/version_info.txt` automatically, so the exe and installer metadata always match.
+
+Optional code signing (requires the Windows SDK for `signtool.exe`):
+
+```powershell
+$env:JOB_APPLY_BOT_CERT_PFX = "C:\path\to\cert.pfx"
+$env:JOB_APPLY_BOT_CERT_PASSWORD = "..."
+.\build.ps1 -Installer -Sign
+```
+
+CI (`.github/workflows/ci.yml`) runs on `windows-latest`: ruff, mypy, pytest with a coverage gate, then a PyInstaller build artifact.
 
 Optional OCR tools can be bundled for the portable build by placing them in `vendor\`:
 
@@ -324,15 +364,22 @@ The app picks these up automatically when present (otherwise install Tesseract/P
 - `--model <name>`: Gemini model name (default: `GEMINI_MODEL` env var or `gemini-3.5-flash-lite`)
 - `--gmail-api`: Send via the Gmail API (OAuth2 token) instead of SMTP
 - `--gmail-token <path>`: OAuth token JSON for `--gmail-api` (default: `GMAIL_TOKEN_PATH`)
+- `--send-delay <seconds>`: Pause between emails (default: `0`)
+- `--max-sends-per-day <n>`: Stop after n sends today (default: `0` = unlimited)
+- `--evaluate-workers <1-5>`: Concurrent Gemini evaluations (default: `1`)
+- `--tone <name>`: Cover-letter tone: `professional`, `friendly`, `confident`, `concise`
+- `--length <name>`: Cover-letter length: `short` (100 words), `medium` (180), `detailed` (250)
 
 ## Data, caching, and deduplication
 
 The CLI auto-creates `data/applications.db` (the desktop app uses the path configured in Settings) with two tables:
 
 - `applications`: logs processed applications
-  - columns: `id`, `company`, `role`, `recipient_email` (UNIQUE), `fit_score`, `subject`, `body`, `status` (`dry_run`, `sent`, `skipped`), `applied_at` (ISO timestamp)
+  - columns: `id`, `company`, `role`, `recipient_email` (UNIQUE), `fit_score`, `subject`, `body`, `status` (`dry_run`, `sent`, `skipped`), `stage`, `notes`, `follow_up_at`, `applied_at` (ISO timestamp)
 - `resume_cache`: caches resume extraction
   - columns: `file_hash` (PRIMARY KEY), `extracted_text`, `extraction_method`, `updated_at`
+- `llm_cache`: cached Gemini evaluations (keyed by prompt version, resume, job, model, tone and length)
+- `suppressed_contacts`: do-not-contact addresses with an optional reason
 
 Behavior:
 - If a `recipient_email` was already marked as `sent`, the job is skipped.
@@ -349,23 +396,25 @@ Behavior:
 - **Tesseract/Poppler error during OCR**: install the missing dependency and ensure it’s on PATH (or set `POPPLER_PATH`).
 - **No text extracted / poor extraction**: try `--force-ocr` (for scanned PDFs) and confirm Tesseract/Poppler are installed.
 - **Want to test safely before sending**: use dry-run (default) and `--interactive`; test with your own email address in `data/jobs.csv` before real outreach.
+- **Scheduled run was missed**: schedules start only while the app is open; runs more than 10 minutes overdue are marked missed.
+- **Reply check fails**: IMAP needs `GMAIL_ADDRESS` + `GMAIL_APP_PASSWORD`; the Gmail API OAuth token cannot be used for IMAP.
+- **Update check does nothing**: set `JOB_APPLY_BOT_UPDATE_URL` to your manifest or GitHub release API URL.
 
 ## Development / tests
 
-Run unit tests:
-
-```powershell
-python -m unittest discover -s tests -v
-```
-
-The tests cover:
-- DB table creation and `resume_cache` round-trip
-- Resume parser fallback logic and OCR-missing-dependency handling (mocked)
-- LLM response validation (mocked)
-- Mailer message/attachment/sending behavior (mocked)
-
-The desktop app is tested with pytest (Qt runs offscreen):
+The full suite (CLI, desktop UI, packaging metadata) runs with pytest; Qt runs offscreen:
 
 ```powershell
 python -m pytest -q
+python -m pytest -q --cov=app --cov=src --cov-report=term
+ruff check .
+mypy app src
 ```
+
+It covers:
+- DB schema/migrations, tracking, caching, suppression and pagination
+- Resume parser fallback logic and OCR-missing-dependency handling (mocked)
+- LLM prompts, retries, model resolution and cache keys (mocked)
+- Batch pipeline outcomes, throttling, parallelism and error categories
+- Mailer/Gmail API behavior (mocked), `.env` handling and atomic writes
+- Desktop widgets, theming, scheduler, backups, logging and settings persistence
