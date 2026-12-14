@@ -19,6 +19,7 @@ from app.logging_setup import (
 )
 from app.main_window import MainWindow
 from app.settings import AppSettings
+from app.single_instance import SingleInstance
 from app.theme import apply_theme
 from app.version import APP_NAME, __version__
 
@@ -89,6 +90,15 @@ def main(argv: list[str] | None = None) -> int:
     app.setApplicationVersion(__version__)
     app.setOrganizationName("JobApplyBot")
 
+    guard = SingleInstance()
+    if not guard.try_acquire():
+        return 0
+    guard.activated.connect(lambda: (
+        window.showNormal(),
+        window.raise_(),
+        window.activateWindow(),
+    ))
+
     reporter = CrashReporter()
     install_exception_hooks(reporter.report)
 
@@ -113,6 +123,7 @@ def main(argv: list[str] | None = None) -> int:
         return app.exec()
     finally:
         get_logger("app").info("Exited %s %s", APP_NAME, __version__)
+        guard.close()
         history.close()
 
 
