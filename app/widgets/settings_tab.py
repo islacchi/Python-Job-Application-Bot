@@ -10,6 +10,7 @@ from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QApplication,
+    QCheckBox,
     QComboBox,
     QFileDialog,
     QFormLayout,
@@ -115,6 +116,11 @@ class SettingsTab(QWidget):
         self.theme_combo.addItem("Dark", "dark")
         self.theme_combo.addItem("Light", "light")
         appearance_form.addRow("Theme:", self.theme_combo)
+        self.auto_update_check = QCheckBox("Download and install updates automatically")
+        self.auto_update_check.setToolTip(
+            "When an update is found, download the verified installer and offer to restart"
+        )
+        appearance_form.addRow("Updates:", self.auto_update_check)
         layout.addWidget(appearance_group)
 
         self.save_btn = QPushButton("Save settings")
@@ -315,6 +321,9 @@ class SettingsTab(QWidget):
         self.save_btn.clicked.connect(self._save_settings)
         self.reset_btn.clicked.connect(self._restore_defaults)
         self.theme_combo.currentIndexChanged.connect(self._theme_changed)
+        self.auto_update_check.toggled.connect(
+            lambda checked: self.context.update_setting("auto_install_updates", bool(checked))
+        )
         self.save_credentials_btn.clicked.connect(self._save_credentials)
         self.test_mail_btn.clicked.connect(self._test_gmail_login)
         self.open_env_btn.clicked.connect(self._open_env_folder)
@@ -340,6 +349,9 @@ class SettingsTab(QWidget):
         index = self.theme_combo.findData(settings.theme)
         self.theme_combo.setCurrentIndex(index if index >= 0 else 0)
         self.theme_combo.blockSignals(False)
+        self.auto_update_check.blockSignals(True)
+        self.auto_update_check.setChecked(bool(settings.auto_install_updates))
+        self.auto_update_check.blockSignals(False)
 
         self.api_key_edit.setText(os.environ.get("GEMINI_API_KEY", ""))
         self.gmail_edit.setText(os.environ.get("GMAIL_ADDRESS", ""))
@@ -389,6 +401,11 @@ class SettingsTab(QWidget):
                 self.theme_combo.blockSignals(True)
                 self.theme_combo.setCurrentIndex(index)
                 self.theme_combo.blockSignals(False)
+        elif name == "auto_install_updates":
+            if self.auto_update_check.isChecked() != bool(settings.auto_install_updates):
+                self.auto_update_check.blockSignals(True)
+                self.auto_update_check.setChecked(bool(settings.auto_install_updates))
+                self.auto_update_check.blockSignals(False)
 
     def _theme_changed(self) -> None:
         name = self.theme_combo.currentData() or "dark"

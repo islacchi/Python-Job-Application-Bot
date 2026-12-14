@@ -65,6 +65,7 @@ class AppSettings:
     evaluate_workers: int = 1  # concurrent Gemini evaluations (1-5)
     cover_tone: str = "professional"
     cover_length: str = "medium"
+    auto_install_updates: bool = False
 
     @classmethod
     def load(cls, conn: sqlite3.Connection) -> AppSettings:
@@ -106,6 +107,8 @@ class AppSettings:
                 values[item.name] = raw if raw in TONE_CHOICES else defaults.cover_tone
             elif item.name == "cover_length":
                 values[item.name] = raw if raw in LENGTH_CHOICES else defaults.cover_length
+            elif item.name == "auto_install_updates":
+                values[item.name] = raw.strip().lower() in {"1", "true", "yes", "on"}
             else:
                 values[item.name] = raw
         settings = cls(

@@ -24,10 +24,18 @@ _DISABLED_VALUES = {"off", "0", "none", "false", "disabled"}
 
 
 @dataclass(frozen=True)
+class ReleaseAsset:
+    name: str
+    url: str
+    digest: str = ""  # "sha256:<hex>" when published
+
+
+@dataclass(frozen=True)
 class UpdateInfo:
     version: str
     url: str = ""
     notes: str = ""
+    assets: tuple[ReleaseAsset, ...] = ()
 
 
 def parse_version(text: str) -> tuple[int, ...]:
@@ -50,17 +58,35 @@ def update_url() -> str | None:
     return value or DEFAULT_UPDATE_URL
 
 
+def _assets_from_payload(payload: dict) -> tuple[ReleaseAsset, ...]:
+    assets = []
+    for asset in payload.get("assets") or []:
+        if not isinstance(asset, dict):
+            continue
+        name = str(asset.get("name", ""))
+        url = str(asset.get("browser_download_url") or asset.get("url") or "")
+        digest = str(asset.get("digest") or "")
+        sha256 = str(asset.get("sha256") or "")
+        if sha256 and not digest:
+            digest = f"sha256:{sha256}"
+        if name and url:
+            assets.append(ReleaseAsset(name=name, url=url, digest=digest))
+    return tuple(assets)
+
+
 def _from_payload(payload: dict) -> UpdateInfo:
     if "version" in payload:
         return UpdateInfo(
             version=str(payload.get("version", "")).lstrip("v"),
             url=str(payload.get("url", "")),
             notes=str(payload.get("notes", "")),
+            assets=_assets_from_payload(payload),
         )
     return UpdateInfo(
         version=str(payload.get("tag_name", "")).lstrip("v"),
         url=str(payload.get("html_url", "")),
         notes=str(payload.get("body", "")),
+        assets=_assets_from_payload(payload),
     )
 
 

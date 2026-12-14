@@ -97,6 +97,41 @@ def test_update_error_and_finish(qapp, context, monkeypatch):
     window.close()
 
 
+def test_update_dialog_choices(qtbot):
+    from PySide6.QtCore import Qt
+
+    from app.updates import UpdateInfo
+    from app.widgets.update_dialog import UpdateDialog
+
+    dialog = UpdateDialog(UpdateInfo("9.9.9", "https://example.test", "notes"), True)
+    qtbot.addWidget(dialog)
+    qtbot.mouseClick(dialog.install_btn, Qt.MouseButton.LeftButton)
+    assert dialog.choice == "install"
+
+    dialog = UpdateDialog(UpdateInfo("9.9.9"), False, "not available here")
+    qtbot.addWidget(dialog)
+    assert not dialog.install_btn.isEnabled()
+    qtbot.mouseClick(dialog.open_btn, Qt.MouseButton.LeftButton)
+    assert dialog.choice == "open"
+
+
+def test_update_result_auto_installs(qapp, context, monkeypatch):
+    from app import auto_update
+    from app.updates import ReleaseAsset, UpdateInfo
+
+    context.settings.auto_install_updates = True
+    asset = ReleaseAsset("JobApplyBot-Setup-9.9.9.exe", "https://dl/setup.exe")
+    info = UpdateInfo("9.9.9", "https://example.test/release", "", (asset,))
+    monkeypatch.setattr(auto_update, "can_auto_update", lambda: True)
+
+    window = MainWindow(context)
+    captured = []
+    monkeypatch.setattr(window, "_install_update", captured.append)
+    window._on_update_result(info, manual=False)
+    assert captured == [info]
+    window.close()
+
+
 def test_window_geometry_persisted(qapp, context):
     window = MainWindow(context)
     window.resize(900, 640)

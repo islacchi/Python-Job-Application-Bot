@@ -53,6 +53,42 @@ def test_check_github_release_shape(monkeypatch):
     assert info.url == "https://github.com/x/y"
 
 
+def test_github_assets_are_parsed(monkeypatch):
+    digest = "a" * 64
+    payload = {
+        "tag_name": "v9.9.9",
+        "html_url": "https://github.com/x/y",
+        "assets": [
+            {
+                "name": "JobApplyBot-Setup-9.9.9.exe",
+                "browser_download_url": "https://dl/setup.exe",
+                "digest": f"sha256:{digest}",
+            }
+        ],
+    }
+    monkeypatch.setattr(
+        updates.urllib.request, "urlopen", lambda request, timeout: FakeResponse(payload)
+    )
+    info = updates.check_for_update("https://api.github.test/latest")
+    assert info.assets[0].name == "JobApplyBot-Setup-9.9.9.exe"
+    assert info.assets[0].url == "https://dl/setup.exe"
+    assert info.assets[0].digest == f"sha256:{digest}"
+
+
+def test_manifest_assets_are_parsed(monkeypatch):
+    digest = "b" * 64
+    payload = {
+        "version": "9.9.9",
+        "url": "https://example.test/release",
+        "assets": [{"name": "x.exe", "url": "https://dl/x", "sha256": digest}],
+    }
+    monkeypatch.setattr(
+        updates.urllib.request, "urlopen", lambda request, timeout: FakeResponse(payload)
+    )
+    info = updates.check_for_update("https://example.test/manifest.json")
+    assert info.assets[0].digest == f"sha256:{digest}"
+
+
 def test_no_update_when_same_or_older(monkeypatch):
     payload = {"version": updates.__dict__["__version__"]}
     monkeypatch.setattr(

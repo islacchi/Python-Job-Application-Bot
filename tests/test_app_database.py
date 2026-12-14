@@ -263,3 +263,13 @@ def test_app_settings_cover_style_roundtrip(conn):
     fallback = AppSettings.load(conn)
     assert fallback.cover_tone == "professional"
     assert fallback.cover_length == "medium"
+
+
+def test_app_settings_bool_roundtrip(conn):
+    settings = AppSettings.load(conn)
+    assert settings.auto_install_updates is False
+    settings.auto_install_updates = True
+    settings.save(conn)
+    assert AppSettings.load(conn).auto_install_updates is True
+    database.set_setting(conn, "app.auto_install_updates", "0")
+    assert AppSettings.load(conn).auto_install_updates is False

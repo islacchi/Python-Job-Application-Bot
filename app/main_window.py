@@ -3,12 +3,20 @@
 from __future__ import annotations
 
 import html
+from threading import Event
 
-from PySide6.QtCore import QThreadPool, QTimer
-from PySide6.QtGui import QAction, QCloseEvent, QIcon, QKeySequence
-from PySide6.QtWidgets import QLabel, QMainWindow, QMessageBox, QTabWidget
+from PySide6.QtCore import Qt, QThreadPool, QTimer, QUrl
+from PySide6.QtGui import QAction, QCloseEvent, QDesktopServices, QIcon, QKeySequence
+from PySide6.QtWidgets import (
+    QApplication,
+    QLabel,
+    QMainWindow,
+    QMessageBox,
+    QProgressDialog,
+    QTabWidget,
+)
 
-from app import database, paths, updates
+from app import auto_update, database, paths, updates
 from app.context import AppContext
 from app.scheduler import RunScheduler
 from app.validation import Issue, validate_config
@@ -19,6 +27,7 @@ from app.widgets.resume_tab import ResumeTab
 from app.widgets.run_tab import RunTab
 from app.widgets.schedule_dialog import ScheduleDialog
 from app.widgets.settings_tab import SettingsTab
+from app.widgets.update_dialog import UpdateDialog
 from app.workers import TaskWorker
 from src.db import count_follow_ups_due
 
@@ -74,6 +83,7 @@ class MainWindow(QMainWindow):
         self.context.runFinished.connect(self.refresh_follow_ups)
         self.context.settingChanged.connect(self._on_context_setting_changed)
         self._update_worker: TaskWorker | None = None
+        self._update_download_worker: TaskWorker | None = None
         self.check_for_updates()
 
         self.scheduler = RunScheduler(
@@ -192,9 +202,6 @@ class MainWindow(QMainWindow):
         help_menu.addAction(about_action)
 
     def _open_data_folder(self) -> None:
-        from PySide6.QtCore import QUrl
-        from PySide6.QtGui import QDesktopServices
-
         folder = paths.ensure_app_data_dir()
         QDesktopServices.openUrl(QUrl.fromLocalFile(str(folder)))
 
@@ -285,11 +292,114 @@ class MainWindow(QMainWindow):
             database.set_setting(self.context.history, "updates.last_notified", info.version)
             self.statusBar().showMessage(f"{APP_NAME} {info.version} is available.", 10000)
         if manual:
+            self._offer_update(info)
+        elif self.context.settings.auto_install_updates:
+            self._install_update(info)
+
+    def _offer_update(self, info) -> None:
+        can_install = auto_update.can_auto_update()
+        reason = ""
+        if not can_install:
+            reason = (
+                "Automatic install is only available in the installed Windows build. "
+                "Use the release page for the portable or development copy."
+            )
+        elif auto_update.installer_asset(info) is None:
+            can_install = False
+            reason = "This release has no Windows installer attached."
+        dialog = UpdateDialog(info, can_install, reason, self)
+        dialog.exec()
+        if dialog.choice == "install":
+            self._install_update(info)
+        elif dialog.choice == "open" and info.url:
+            QDesktopServices.openUrl(QUrl(info.url))
+
+    def _install_update(self, info) -> None:
+        if self._update_download_worker is not None:
+            self.statusBar().showMessage("An update download is already running…", 3000)
+            return
+        if not auto_update.can_auto_update():
             QMessageBox.information(
                 self,
-                "Update available",
-                f"{APP_NAME} {info.version} is available.\n{info.url}".strip(),
+                "Update",
+                "Automatic install is only available in the installed Windows build.",
             )
+            return
+        asset = auto_update.installer_asset(info)
+        if asset is None:
+            QMessageBox.information(
+                self, "Update", "This release has no Windows installer attached."
+            )
+            return
+
+        cancel = Event()
+        progress = QProgressDialog("Downloading update…", "Cancel", 0, 100, self)
+        progress.setWindowTitle("Update")
+        progress.setWindowModality(Qt.WindowModality.WindowModal)
+        progress.setMinimumDuration(0)
+        progress.setAutoClose(False)
+        progress.setAutoReset(False)
+        progress.canceled.connect(cancel.set)
+
+        worker: TaskWorker
+        worker = TaskWorker(
+            auto_update.download_update,
+            info,
+            asset,
+            folder=auto_update.updates_dir(),
+            on_progress=lambda done, total: worker.signals.progress.emit(done, total),
+            cancel=cancel,
+        )
+        worker.signals.progress.connect(
+            lambda done, total: self._on_download_progress(progress, done, total)
+        )
+        worker.signals.result.connect(
+            lambda path: self._on_update_downloaded(progress, info, path)
+        )
+        worker.signals.error.connect(
+            lambda message: self._on_update_download_error(progress, cancel, message)
+        )
+        worker.signals.finished.connect(self._on_update_download_finished)
+        self._update_download_worker = worker
+        progress.show()
+        QThreadPool.globalInstance().start(worker)
+
+    def _on_download_progress(self, progress: QProgressDialog, done: int, total: int) -> None:
+        if total > 0:
+            progress.setMaximum(total)
+        progress.setValue(done)
+
+    def _on_update_downloaded(self, progress: QProgressDialog, info, path) -> None:
+        progress.close()
+        answer = QMessageBox.question(
+            self,
+            "Update ready",
+            f"The installer for {APP_NAME} {info.version} was downloaded and verified.\n\n"
+            "Restart the app and install it now?",
+        )
+        if answer != QMessageBox.StandardButton.Yes:
+            self.statusBar().showMessage(f"Installer saved: {path}", 15000)
+            return
+        try:
+            auto_update.launch_installer(path)
+        except OSError as exc:
+            QMessageBox.critical(self, "Update", f"Could not start the installer:\n{exc}")
+            return
+        application = QApplication.instance()
+        if application is not None:
+            application.quit()
+
+    def _on_update_download_error(
+        self, progress: QProgressDialog, cancel: Event, message: str
+    ) -> None:
+        progress.close()
+        if cancel.is_set():
+            self.statusBar().showMessage("Update download cancelled.", 5000)
+            return
+        QMessageBox.critical(self, "Update", message)
+
+    def _on_update_download_finished(self) -> None:
+        self._update_download_worker = None
 
     def _show_about(self) -> None:
         QMessageBox.about(
