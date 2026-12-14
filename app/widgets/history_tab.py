@@ -3,11 +3,12 @@
 from __future__ import annotations
 
 import csv
+import os
 from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-from PySide6.QtCore import QDate, Qt, QTimer
+from PySide6.QtCore import QDate, Qt, QThreadPool, QTimer
 from PySide6.QtGui import QColor
 from PySide6.QtWidgets import (
     QAbstractItemView,
@@ -34,6 +35,8 @@ from PySide6.QtWidgets import (
 
 from app import backups, database, theme
 from app.context import AppContext
+from app.replies import scan_replies
+from app.workers import TaskWorker
 from src.db import (
     PIPELINE_STAGES,
     application_status_counts,
@@ -177,12 +180,17 @@ class HistoryTab(QWidget):
         actions.setSpacing(8)
         self.apps_stats_label = QLabel("")
         self.apps_stats_label.setProperty("muted", True)
+        self.check_replies_btn = QPushButton("Check replies")
+        self.check_replies_btn.setToolTip(
+            "Scan the Gmail Inbox over IMAP and mark matching applications as replied"
+        )
         self.export_apps_btn = QPushButton("Export…")
         self.clear_apps_btn = QPushButton("Clear all…")
         self.clear_apps_btn.setProperty("danger", True)
         self.clear_apps_btn.setToolTip("Delete every application record (allows resending to everyone)")
         self.refresh_apps_btn = QPushButton("Refresh")
         actions.addWidget(self.apps_stats_label, 1)
+        actions.addWidget(self.check_replies_btn)
         actions.addWidget(self.export_apps_btn)
         actions.addWidget(self.clear_apps_btn)
         actions.addWidget(self.refresh_apps_btn)
@@ -381,6 +389,7 @@ class HistoryTab(QWidget):
         self.search_edit.textChanged.connect(lambda _: self._search_timer.start())
         self._search_timer.timeout.connect(self._refresh_applications)
         self.export_apps_btn.clicked.connect(self._export_applications)
+        self.check_replies_btn.clicked.connect(self._check_replies)
         self.export_run_items_btn.clicked.connect(self._export_run_items)
         self.reuse_run_btn.clicked.connect(self._reuse_run_settings)
         self.copy_subject_btn.clicked.connect(
@@ -702,6 +711,40 @@ class HistoryTab(QWidget):
         self._refresh_applications()
 
     # -- export -----------------------------------------------------------
+    def _check_replies(self) -> None:
+        address = (os.environ.get("GMAIL_ADDRESS") or "").strip()
+        password = (os.environ.get("GMAIL_APP_PASSWORD") or "").strip()
+        if not address or not password:
+            QMessageBox.information(
+                self,
+                "Check replies",
+                "Reply detection reads the Inbox over IMAP, which needs "
+                "GMAIL_ADDRESS and GMAIL_APP_PASSWORD in .env "
+                "(the Gmail API token cannot be used for IMAP).",
+            )
+            return
+        self.check_replies_btn.setEnabled(False)
+        self.status_label.setText("Checking the Gmail Inbox for replies…")
+        worker = TaskWorker(
+            scan_replies, self.context.settings.db_path, address, password
+        )
+        worker.signals.result.connect(self._on_replies_result)
+        worker.signals.error.connect(self._on_replies_error)
+        worker.signals.finished.connect(lambda: self.check_replies_btn.setEnabled(True))
+        QThreadPool.globalInstance().start(worker)
+
+    def _on_replies_result(self, result: object) -> None:
+        data = result if isinstance(result, dict) else {}
+        self.status_label.setText(
+            f"Checked {data.get('senders', 0)} sender(s); "
+            f"marked {data.get('matched', 0)} application(s) as replied."
+        )
+        self.refresh()
+
+    def _on_replies_error(self, message: str) -> None:
+        self.status_label.setText("Reply check failed.")
+        QMessageBox.critical(self, "Check replies", message)
+
     def _reuse_run_settings(self) -> None:
         run_id = self._selected_run_id()
         if run_id is None:
