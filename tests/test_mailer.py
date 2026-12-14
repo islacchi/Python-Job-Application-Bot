@@ -45,6 +45,9 @@ class TestMailer(unittest.TestCase):
             self.assertIn("Jane Doe <me@example.com>", parsed["From"])
             self.assertEqual(parsed["To"], "hr@example.com")
             self.assertEqual(parsed["Subject"], "Application for Role")
+            self.assertEqual(parsed["Reply-To"], "me@example.com")
+            self.assertTrue(parsed["Date"])
+            self.assertTrue(parsed["Message-ID"])
             # attachment filename
             self.assertIn("Jane_Doe_Resume.pdf", raw.decode("utf-8", errors="ignore"))
 

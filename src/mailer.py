@@ -14,6 +14,7 @@ import mimetypes
 import re
 import smtplib
 from email.message import EmailMessage
+from email.utils import formatdate, make_msgid
 from pathlib import Path
 
 SMTP_HOST = "smtp.gmail.com"
@@ -55,6 +56,10 @@ def build_message(
     msg["From"] = f"{display_name} <{sender_email}>"
     msg["To"] = recipient_email
     msg["Subject"] = subject
+    msg["Date"] = formatdate(localtime=True)
+    msg["Reply-To"] = sender_email
+    domain = sender_email.rsplit("@", 1)[-1] if "@" in sender_email else None
+    msg["Message-ID"] = make_msgid(domain=domain)
     msg.set_content(body)
 
     data = resume.read_bytes()
