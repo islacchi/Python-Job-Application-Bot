@@ -105,7 +105,7 @@ def test_connect_saves_credentials_and_returns_account(tmp_path, monkeypatch):
         def from_client_secrets_file(cls, path, scopes):
             return cls()
 
-        def run_local_server(self, port=0, open_browser=True):
+        def run_local_server(self, port=0, open_browser=True, timeout_seconds=None):
             return FakeCredentials()
 
     monkeypatch.setattr("google_auth_oauthlib.flow.InstalledAppFlow", FakeFlow)

@@ -61,6 +61,7 @@ def connect(
     token_path: str | Path,
     scopes: list[str] | None = None,
     port: int = 0,
+    timeout_seconds: int | None = None,
 ) -> str:
     """Run the browser consent flow and return the connected Gmail address."""
     from google_auth_oauthlib.flow import InstalledAppFlow
@@ -69,7 +70,9 @@ def connect(
     if not secret.exists():
         raise FileNotFoundError(f"OAuth client secret file not found: {secret}")
     flow = InstalledAppFlow.from_client_secrets_file(str(secret), scopes or SCOPES)
-    credentials = flow.run_local_server(port=port, open_browser=True)
+    credentials = flow.run_local_server(
+        port=port, open_browser=True, timeout_seconds=timeout_seconds
+    )
     save_credentials(credentials, token_path)
     return get_account_email(credentials)
 
