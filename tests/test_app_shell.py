@@ -519,7 +519,27 @@ def test_settings_has_section_tabs(qapp, context):
     window = MainWindow(context)
     tab = window.settings_tab
     titles = [tab.inner.tabText(index) for index in range(tab.inner.count())]
-    assert titles == ["General", "Credentials", "Gmail API", "Environment"]
+    assert titles == ["General", "Credentials", "Gmail API", "Suppression", "Environment"]
+    window.close()
+
+
+def test_settings_suppression_add_remove(qapp, context, monkeypatch):
+    from PySide6.QtWidgets import QMessageBox
+
+    window = MainWindow(context)
+    tab = window.settings_tab
+    tab.suppress_email_edit.setText("hr@blocked.test")
+    tab.suppress_reason_edit.setText("bounced")
+    tab._add_suppression()
+    assert tab.suppressed_table.rowCount() == 1
+    assert tab.suppressed_table.item(0, 0).text() == "hr@blocked.test"
+
+    tab.suppressed_table.selectRow(0)
+    monkeypatch.setattr(
+        QMessageBox, "question", lambda *args, **kwargs: QMessageBox.StandardButton.Yes
+    )
+    tab._remove_suppression()
+    assert tab.suppressed_table.rowCount() == 0
     window.close()
 
 

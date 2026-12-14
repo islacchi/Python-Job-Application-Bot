@@ -23,6 +23,7 @@ from src.db import (
     get_llm_cache,
     init_db,
     is_already_sent,
+    is_suppressed,
     local_day_start_iso,
     log_application,
     prune_llm_cache,
@@ -104,6 +105,7 @@ class _PreparedJob:
     result: dict[str, Any] | None = None
     error: Exception | None = None
     already_sent: bool = False
+    suppressed: bool = False
     from_cache: bool = False
     cache_key: str | None = None
 
@@ -244,6 +246,9 @@ def run_batch(
             if is_already_sent(conn, recipient):
                 prepared.already_sent = True
                 return prepared
+            if is_suppressed(conn, recipient):
+                prepared.suppressed = True
+                return prepared
             prepared.cache_key = cache_key(
                 resume_text,
                 job,
@@ -281,7 +286,7 @@ def run_batch(
                         and not cancel.is_set()
                     ):
                         prepared = _prepare(next_submit)
-                        if prepared.already_sent or prepared.result is not None:
+                        if prepared.already_sent or prepared.suppressed or prepared.result is not None:
                             ready[next_submit] = prepared
                         else:
                             future = executor.submit(
@@ -340,6 +345,16 @@ def run_batch(
                     callbacks,
                     "outcome",
                     JobOutcome(job=job, status="skipped", error="Already sent"),
+                )
+                continue
+
+            if prepared.suppressed:
+                _notify(callbacks, "log", f"[skip] Suppressed recipient: {label}")
+                summary.skipped += 1
+                _notify(
+                    callbacks,
+                    "outcome",
+                    JobOutcome(job=job, status="skipped", error="Suppressed recipient"),
                 )
                 continue
 

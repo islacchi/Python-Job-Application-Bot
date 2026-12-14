@@ -5,16 +5,20 @@ from __future__ import annotations
 import pytest
 
 from src.db import (
+    add_suppressed,
     application_status_counts,
     count_follow_ups_due,
     count_sent_since,
     get_llm_cache,
     init_db,
+    is_suppressed,
     list_applications,
+    list_suppressed,
     local_day_start_iso,
     log_application,
     prune_llm_cache,
     put_llm_cache,
+    remove_suppressed,
     update_application_tracking,
 )
 
@@ -196,4 +200,23 @@ def test_llm_cache_roundtrip_and_prune(tmp_path):
     removed = prune_llm_cache(conn, keep=2)
     assert removed == 4
     assert conn.execute("SELECT COUNT(*) FROM llm_cache").fetchone()[0] == 2
+    conn.close()
+
+
+def test_suppression_list(tmp_path):
+    conn = init_db(tmp_path / "applications.db")
+    assert not is_suppressed(conn, "HR@X.test")
+    contact_id = add_suppressed(conn, "HR@X.test", "bounced")
+    assert is_suppressed(conn, "hr@x.test")
+    assert list_suppressed(conn)[0]["reason"] == "bounced"
+
+    add_suppressed(conn, "hr@x.test", "updated reason")
+    rows = list_suppressed(conn)
+    assert len(rows) == 1
+    assert rows[0]["reason"] == "updated reason"
+
+    remove_suppressed(conn, contact_id)
+    assert not is_suppressed(conn, "hr@x.test")
+    with pytest.raises(ValueError):
+        add_suppressed(conn, "not-an-email")
     conn.close()

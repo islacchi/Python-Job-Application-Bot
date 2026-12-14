@@ -440,6 +440,35 @@ def test_run_batch_sequential_by_default(tmp_path, fake_pipeline, monkeypatch):
     assert state["peak"] == 1
 
 
+def test_run_batch_skips_suppressed(tmp_path, fake_pipeline, monkeypatch):
+    from src.db import add_suppressed
+    from src.db import init_db as real_init_db
+
+    monkeypatch.setattr(batch, "init_db", real_init_db)
+    conn = real_init_db(str(tmp_path / "applications.db"))
+    add_suppressed(conn, "hr@acme.test", "blocked")
+    conn.close()
+
+    calls = []
+    monkeypatch.setattr(
+        batch,
+        "evaluate_job",
+        lambda *args, **kwargs: calls.append(1)
+        or {
+            "applicant_name": "Jane",
+            "fit_score": 90,
+            "matched_skills": [],
+            "subject": "S",
+            "body": "B",
+        },
+    )
+    callbacks = RecordingCallbacks()
+    summary = run_batch(make_options(tmp_path), callbacks)
+    assert summary.skipped == 1
+    assert callbacks.outcomes[0].error == "Suppressed recipient"
+    assert calls == []
+
+
 def test_run_batch_interactive_skip_and_quit(tmp_path, fake_pipeline):
     callbacks = RecordingCallbacks()
     callbacks.decisions = ["skip"]

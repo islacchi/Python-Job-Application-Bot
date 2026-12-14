@@ -40,6 +40,7 @@ from app.replies import scan_replies
 from app.workers import TaskWorker
 from src.db import (
     PIPELINE_STAGES,
+    add_suppressed,
     application_status_counts,
     clear_applications,
     count_follow_ups_due,
@@ -286,6 +287,9 @@ class HistoryTab(QWidget):
         self.delete_app_btn.setToolTip("Delete this record so the address can be emailed again")
         mark_row.addWidget(self.mark_sent_btn)
         mark_row.addWidget(self.delete_app_btn)
+        self.suppress_btn = QPushButton("Suppress recipient")
+        self.suppress_btn.setToolTip("Never contact this address again")
+        mark_row.addWidget(self.suppress_btn)
         mark_row.addStretch(1)
         details_layout.addLayout(mark_row)
 
@@ -438,6 +442,7 @@ class HistoryTab(QWidget):
             lambda: QApplication.clipboard().setText(self.run_item_details.toPlainText())
         )
         self.mark_sent_btn.clicked.connect(self._mark_selected_sent)
+        self.suppress_btn.clicked.connect(self._suppress_selected)
         self.delete_app_btn.clicked.connect(self._delete_selected_application)
         self.clear_apps_btn.clicked.connect(self._clear_all_applications)
         self.apps_table.itemSelectionChanged.connect(self._show_application_details)
@@ -760,6 +765,27 @@ class HistoryTab(QWidget):
             QMessageBox.critical(self, "Mark as sent", str(exc))
             return
         self._refresh_applications()
+
+    def _suppress_selected(self) -> None:
+        index = self._selected_table_row(self.apps_table)
+        if index < 0 or index >= len(self._application_rows):
+            return
+        email = str(self._application_rows[index].get("recipient_email") or "")
+        if not email:
+            return
+        answer = QMessageBox.question(
+            self,
+            "Suppress recipient",
+            f"Never contact {email} again?\n\nFuture runs will skip this address.",
+        )
+        if answer != QMessageBox.StandardButton.Yes:
+            return
+        try:
+            add_suppressed(self.context.applications(), email, "Suppressed from history")
+        except Exception as exc:  # noqa: BLE001
+            QMessageBox.critical(self, "Suppress recipient", str(exc))
+            return
+        self.status_label.setText(f"Suppressed {email}.")
 
     def _delete_selected_application(self) -> None:
         index = self._selected_table_row(self.apps_table)

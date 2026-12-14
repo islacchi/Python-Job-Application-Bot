@@ -14,7 +14,7 @@ from typing import Any
 
 from src.migrations import apply_migrations
 
-PIPELINE_SCHEMA_VERSION = 4
+PIPELINE_SCHEMA_VERSION = 5
 PIPELINE_STAGES = ("applied", "replied", "interview", "offer", "rejected", "withdrawn")
 CLOSED_STAGES = ("offer", "rejected", "withdrawn")
 
@@ -91,6 +91,22 @@ def _migration_4_llm_cache(conn: sqlite3.Connection) -> None:
 
 
 PIPELINE_MIGRATIONS.append(_migration_4_llm_cache)
+
+
+def _migration_5_suppression(conn: sqlite3.Connection) -> None:
+    conn.execute(
+        """
+        CREATE TABLE IF NOT EXISTS suppressed_contacts (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            email TEXT NOT NULL UNIQUE,
+            reason TEXT,
+            created_at TEXT NOT NULL
+        )
+        """
+    )
+
+
+PIPELINE_MIGRATIONS.append(_migration_5_suppression)
 
 
 def _utc_now_iso() -> str:
@@ -330,6 +346,44 @@ def application_stage_counts(conn: sqlite3.Connection) -> dict[str, int]:
         "SELECT stage, COUNT(*) AS count FROM applications GROUP BY stage"
     ).fetchall()
     return {(row["stage"] or "applied"): int(row["count"]) for row in rows}
+
+
+# ---------------------------------------------------------------------------
+# Suppression list
+# ---------------------------------------------------------------------------
+
+def is_suppressed(conn: sqlite3.Connection, email: str) -> bool:
+    row = conn.execute(
+        "SELECT 1 FROM suppressed_contacts WHERE email = ? LIMIT 1",
+        ((email or "").strip().lower(),),
+    ).fetchone()
+    return row is not None
+
+
+def add_suppressed(conn: sqlite3.Connection, email: str, reason: str = "") -> int:
+    address = (email or "").strip().lower()
+    if "@" not in address:
+        raise ValueError(f"Invalid email address: {email!r}")
+    conn.execute(
+        """
+        INSERT INTO suppressed_contacts (email, reason, created_at) VALUES (?, ?, ?)
+        ON CONFLICT(email) DO UPDATE SET reason = excluded.reason
+        """,
+        (address, reason.strip(), _utc_now_iso()),
+    )
+    conn.commit()
+    row = conn.execute("SELECT id FROM suppressed_contacts WHERE email = ?", (address,)).fetchone()
+    return int(row["id"])
+
+
+def remove_suppressed(conn: sqlite3.Connection, contact_id: int) -> None:
+    conn.execute("DELETE FROM suppressed_contacts WHERE id = ?", (contact_id,))
+    conn.commit()
+
+
+def list_suppressed(conn: sqlite3.Connection) -> list[dict[str, Any]]:
+    rows = conn.execute("SELECT * FROM suppressed_contacts ORDER BY email").fetchall()
+    return [dict(row) for row in rows]
 
 
 # ---------------------------------------------------------------------------

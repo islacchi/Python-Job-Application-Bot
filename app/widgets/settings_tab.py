@@ -8,18 +8,22 @@ from pathlib import Path
 from PySide6.QtCore import QThreadPool, QUrl
 from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import (
+    QAbstractItemView,
     QApplication,
     QComboBox,
     QFileDialog,
     QFormLayout,
     QGroupBox,
     QHBoxLayout,
+    QHeaderView,
     QLabel,
     QLineEdit,
     QMessageBox,
     QPushButton,
     QSizePolicy,
     QSpinBox,
+    QTableWidget,
+    QTableWidgetItem,
     QTabWidget,
     QVBoxLayout,
     QWidget,
@@ -33,6 +37,7 @@ from app.settings import AppSettings
 from app.theme import apply_theme
 from app.version import APP_NAME, __version__
 from app.workers import TaskWorker
+from src.db import add_suppressed, list_suppressed, remove_suppressed
 from src.gmail_api import connect as connect_gmail
 from src.gmail_api import disconnect as disconnect_gmail
 from src.llm_matcher import RECOMMENDED_MODEL
@@ -43,6 +48,7 @@ class SettingsTab(QWidget):
     def __init__(self, context: AppContext, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self.context = context
+        self._suppressed_rows: list[dict] = []
         self._build_ui()
         self._connect()
         self._refresh()
@@ -57,6 +63,7 @@ class SettingsTab(QWidget):
         self.inner.addTab(self._build_general_page(), "General")
         self.inner.addTab(self._build_credentials_page(), "Credentials")
         self.inner.addTab(self._build_gmail_api_page(), "Gmail API")
+        self.inner.addTab(self._build_suppression_page(), "Suppression")
         self.inner.addTab(self._build_environment_page(), "Environment")
         outer.addWidget(self.inner, 1)
 
@@ -194,6 +201,59 @@ class SettingsTab(QWidget):
         layout.addStretch(1)
         return page
 
+    def _build_suppression_page(self) -> QWidget:
+        page = QWidget()
+        layout = self._page_layout(page)
+
+        group = QGroupBox("Suppressed recipients")
+        group_layout = QVBoxLayout(group)
+        group_layout.setSpacing(10)
+        intro = QLabel(
+            "These addresses are skipped in every run, before any evaluation or email. "
+            "Use this for companies you never want to contact again."
+        )
+        intro.setWordWrap(True)
+        intro.setProperty("muted", True)
+        group_layout.addWidget(intro)
+
+        add_row = QHBoxLayout()
+        add_row.setSpacing(8)
+        self.suppress_email_edit = QLineEdit()
+        self.suppress_email_edit.setPlaceholderText("hr@company.com")
+        self.suppress_reason_edit = QLineEdit()
+        self.suppress_reason_edit.setPlaceholderText("Reason (optional)")
+        self.suppress_add_btn = QPushButton("Add")
+        add_row.addWidget(self.suppress_email_edit, 1)
+        add_row.addWidget(self.suppress_reason_edit, 1)
+        add_row.addWidget(self.suppress_add_btn)
+        group_layout.addLayout(add_row)
+
+        self.suppressed_table = QTableWidget(0, 3)
+        self.suppressed_table.setHorizontalHeaderLabels(["Email", "Reason", "Added"])
+        self.suppressed_table.verticalHeader().setVisible(False)
+        self.suppressed_table.setEditTriggers(
+            QAbstractItemView.EditTrigger.NoEditTriggers
+        )
+        self.suppressed_table.setSelectionBehavior(
+            QAbstractItemView.SelectionBehavior.SelectRows
+        )
+        self.suppressed_table.horizontalHeader().setSectionResizeMode(
+            QHeaderView.ResizeMode.Stretch
+        )
+        group_layout.addWidget(self.suppressed_table, 1)
+
+        buttons = QHBoxLayout()
+        self.suppress_remove_btn = QPushButton("Remove selected")
+        self.suppress_remove_btn.setProperty("danger", True)
+        self.suppress_refresh_btn = QPushButton("Refresh")
+        buttons.addStretch(1)
+        buttons.addWidget(self.suppress_remove_btn)
+        buttons.addWidget(self.suppress_refresh_btn)
+        group_layout.addLayout(buttons)
+
+        layout.addWidget(group, 1)
+        return page
+
     def _build_environment_page(self) -> QWidget:
         page = QWidget()
         layout = self._page_layout(page)
@@ -262,6 +322,9 @@ class SettingsTab(QWidget):
         self.gmail_connect_btn.clicked.connect(self._connect_gmail)
         self.gmail_disconnect_btn.clicked.connect(self._disconnect_gmail)
         self.open_data_btn.clicked.connect(self._open_data_folder)
+        self.suppress_add_btn.clicked.connect(self._add_suppression)
+        self.suppress_remove_btn.clicked.connect(self._remove_suppression)
+        self.suppress_refresh_btn.clicked.connect(self._refresh_suppression)
         self.update_check_btn.clicked.connect(self._check_updates)
         self.context.settingChanged.connect(self._on_setting_changed)
 
@@ -295,6 +358,7 @@ class SettingsTab(QWidget):
         self.version_label.setText(__version__)
         self.client_secret_edit.setText(settings.gmail_client_secret)
         self._refresh_gmail_status()
+        self._refresh_suppression()
 
     def _refresh_gmail_status(self) -> None:
         token = paths.gmail_token_path()
@@ -433,6 +497,55 @@ class SettingsTab(QWidget):
     def _on_mail_test_error(self, message: str) -> None:
         self.status_label.setText("Gmail login failed.")
         QMessageBox.critical(self, "Gmail login failed", message)
+
+    # -- suppression list ------------------------------------------------
+    def _refresh_suppression(self) -> None:
+        try:
+            rows = list_suppressed(self.context.applications())
+        except Exception as exc:  # noqa: BLE001
+            self._suppressed_rows = []
+            self.suppressed_table.setRowCount(0)
+            self.status_label.setText(f"Could not read the suppression list: {exc}")
+            return
+        self._suppressed_rows = rows
+        self.suppressed_table.setRowCount(len(rows))
+        for index, row in enumerate(rows):
+            added = str(row.get("created_at") or "").replace("T", " ")[:16]
+            for column, value in enumerate(
+                [row.get("email"), row.get("reason") or "", added]
+            ):
+                self.suppressed_table.setItem(index, column, QTableWidgetItem(str(value or "")))
+
+    def _add_suppression(self) -> None:
+        email = self.suppress_email_edit.text().strip()
+        if "@" not in email:
+            QMessageBox.warning(self, "Suppression", "Enter a valid email address.")
+            return
+        try:
+            add_suppressed(
+                self.context.applications(), email, self.suppress_reason_edit.text()
+            )
+        except Exception as exc:  # noqa: BLE001
+            QMessageBox.critical(self, "Suppression", str(exc))
+            return
+        self.suppress_email_edit.clear()
+        self.suppress_reason_edit.clear()
+        self._refresh_suppression()
+        self.status_label.setText(f"Suppressed {email}.")
+
+    def _remove_suppression(self) -> None:
+        rows = {index.row() for index in self.suppressed_table.selectedIndexes()}
+        if len(rows) != 1:
+            QMessageBox.information(self, "Suppression", "Select one row first.")
+            return
+        row = self._suppressed_rows[rows.pop()]
+        answer = QMessageBox.question(
+            self, "Suppression", f"Allow sending to {row.get('email')} again?"
+        )
+        if answer != QMessageBox.StandardButton.Yes:
+            return
+        remove_suppressed(self.context.applications(), int(row["id"]))
+        self._refresh_suppression()
 
     # -- Gmail API --------------------------------------------------------
     def _browse_client_secret(self) -> None:
