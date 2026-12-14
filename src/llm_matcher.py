@@ -276,7 +276,9 @@ def evaluate_job(
             message = str(exc)
             lowered = message.lower()
             if "not_found" in lowered or "404" in message or "no longer available" in lowered:
-                raise RuntimeError(
+                from src.errors import ConfigurationError
+
+                raise ConfigurationError(
                     f"Gemini model '{model_name}' is unavailable for this API key. "
                     f"Choose another model in Settings (recommended: {RECOMMENDED_MODEL}) "
                     f"or pass --model. API said: {message}"

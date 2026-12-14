@@ -246,6 +246,14 @@ def test_run_batch_evaluation_error_continues(tmp_path, fake_pipeline):
     assert any(level == "error" for level, _ in callbacks.logs)
 
 
+def test_run_batch_error_category(tmp_path, fake_pipeline):
+    fake_pipeline["evaluate_error"] = RuntimeError("429 RESOURCE_EXHAUSTED")
+    callbacks = RecordingCallbacks()
+    run_batch(make_options(tmp_path), callbacks)
+    assert callbacks.outcomes[0].category == "quota"
+    assert any("[error:quota]" in message for _, message in callbacks.logs)
+
+
 def test_run_batch_send_error_logged(tmp_path, fake_pipeline, monkeypatch):
     monkeypatch.setenv("GMAIL_ADDRESS", "me@gmail.com")
     monkeypatch.setenv("GMAIL_APP_PASSWORD", "secret")

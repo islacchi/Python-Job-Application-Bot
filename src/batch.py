@@ -23,6 +23,7 @@ from src.db import (
     local_day_start_iso,
     log_application,
 )
+from src.errors import classify_exception
 from src.fsutil import atomic_write_text
 from src.llm_matcher import evaluate_job, resolve_model
 from src.mailer import send_email
@@ -65,6 +66,7 @@ class JobOutcome:
     status: str  # sent | dry_run | skipped | error | quit
     result: Optional[dict[str, Any]] = None
     error: Optional[str] = None
+    category: Optional[str] = None
 
     @property
     def score(self) -> Optional[int]:
@@ -219,13 +221,16 @@ def run_batch(
             try:
                 result = evaluate_job(resume_text, job, model=options.model)
             except Exception as exc:  # noqa: BLE001 - per-job failure should not abort batch
+                category = classify_exception(exc)
                 message = f"LLM evaluation failed for {label}: {exc}"
-                _notify(callbacks, "log", f"[error] {message}", "error")
+                _notify(callbacks, "log", f"[error:{category}] {message}", "error")
                 summary.skipped += 1
                 _notify(
                     callbacks,
                     "outcome",
-                    JobOutcome(job=job, status="error", error=message),
+                    JobOutcome(
+                        job=job, status="error", error=message, category=category
+                    ),
                 )
                 continue
 
@@ -273,7 +278,8 @@ def run_batch(
                     _notify(
                         callbacks,
                         "log",
-                        f"[warning] Could not log skipped job {label}: {exc}",
+                        f"[warning:{classify_exception(exc)}] Could not log skipped job "
+                        f"{label}: {exc}",
                         "warning",
                     )
                 summary.skipped += 1
@@ -342,13 +348,20 @@ def run_batch(
                             resume_path=options.resume_path,
                         )
                 except Exception as exc:  # noqa: BLE001
+                    category = classify_exception(exc)
                     message = f"Failed to send to {recipient}: {exc}"
-                    _notify(callbacks, "log", f"[error] {message}", "error")
+                    _notify(callbacks, "log", f"[error:{category}] {message}", "error")
                     summary.skipped += 1
                     _notify(
                         callbacks,
                         "outcome",
-                        JobOutcome(job=job, status="error", result=result, error=message),
+                        JobOutcome(
+                            job=job,
+                            status="error",
+                            result=result,
+                            error=message,
+                            category=category,
+                        ),
                     )
                     continue
 
@@ -369,11 +382,22 @@ def run_batch(
                     )
                 except Exception as exc:  # noqa: BLE001
                     message = f"Email sent to {recipient} but logging failed: {exc}"
-                    _notify(callbacks, "log", f"[warning] {message}", "warning")
+                    _notify(
+                        callbacks,
+                        "log",
+                        f"[warning:{classify_exception(exc)}] {message}",
+                        "warning",
+                    )
                     _notify(
                         callbacks,
                         "outcome",
-                        JobOutcome(job=job, status="sent", result=result, error=message),
+                        JobOutcome(
+                            job=job,
+                            status="sent",
+                            result=result,
+                            error=message,
+                            category=classify_exception(exc),
+                        ),
                     )
                 else:
                     _notify(
@@ -392,13 +416,20 @@ def run_batch(
                         status="dry_run",
                     )
                 except Exception as exc:  # noqa: BLE001
+                    category = classify_exception(exc)
                     message = f"Failed to log dry-run draft for {recipient}: {exc}"
-                    _notify(callbacks, "log", f"[error] {message}", "error")
+                    _notify(callbacks, "log", f"[error:{category}] {message}", "error")
                     summary.skipped += 1
                     _notify(
                         callbacks,
                         "outcome",
-                        JobOutcome(job=job, status="error", result=result, error=message),
+                        JobOutcome(
+                            job=job,
+                            status="error",
+                            result=result,
+                            error=message,
+                            category=category,
+                        ),
                     )
                 else:
                     summary.dry_run += 1

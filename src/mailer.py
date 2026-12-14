@@ -23,8 +23,13 @@ SMTP_STARTTLS_PORT = 587
 SMTP_TIMEOUT = 30
 
 
-class MailError(RuntimeError):
+from src.errors import AppError
+
+
+class MailError(AppError):
     """Email delivery error with an actionable message."""
+
+    category = "delivery"
 
 
 def sanitize_filename(name: str, fallback: str = "Resume") -> str:

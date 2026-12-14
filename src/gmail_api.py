@@ -17,8 +17,13 @@ SEND_URL = "https://gmail.googleapis.com/gmail/v1/users/me/messages/send"
 TIMEOUT = 30
 
 
-class GmailAPIError(RuntimeError):
+from src.errors import AppError
+
+
+class GmailAPIError(AppError):
     """Actionable Gmail API error."""
+
+    category = "auth"
 
 
 def load_credentials(token_path: str | Path, scopes: list[str] | None = None):
