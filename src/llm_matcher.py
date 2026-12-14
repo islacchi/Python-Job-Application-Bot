@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import os
+import time
 from typing import Any
 
 RECOMMENDED_MODEL = "gemini-3.5-flash-lite"
@@ -37,6 +38,46 @@ def resolve_model(model: str | None = None) -> str:
 
 
 DEFAULT_MODEL = RECOMMENDED_MODEL
+
+DEFAULT_MAX_ATTEMPTS = 3
+RETRY_BASE_DELAY = 2.0
+RETRY_MAX_DELAY = 30.0
+_RETRYABLE_MARKERS = (
+    "429",
+    "500",
+    "502",
+    "503",
+    "504",
+    "rate limit",
+    "rate-limit",
+    "resource exhausted",
+    "quota",
+    "timeout",
+    "timed out",
+    "deadline exceeded",
+    "temporarily unavailable",
+    "service unavailable",
+    "connection reset",
+    "connection aborted",
+    "connection error",
+    "internal server error",
+    "overloaded",
+)
+
+_sleep = time.sleep
+
+
+def is_retryable_error(exc: BaseException) -> bool:
+    """Return True for transient Gemini/network failures worth retrying."""
+    if isinstance(exc, (TimeoutError, ConnectionError)):
+        return True
+    text = str(exc).lower()
+    return any(marker in text for marker in _RETRYABLE_MARKERS)
+
+
+def retry_delay(attempt: int) -> float:
+    """Exponential backoff (2s, 4s, 8s, … capped at 30s)."""
+    return min(RETRY_MAX_DELAY, RETRY_BASE_DELAY * (2 ** max(0, attempt - 1)))
 
 
 def _get_client(api_key: str | None = None):
@@ -177,8 +218,12 @@ def evaluate_job(
     job: dict[str, Any],
     api_key: str | None = None,
     model: str | None = None,
+    max_attempts: int | None = None,
 ) -> dict[str, Any]:
-    """Evaluate a job against resume text and return validated match JSON."""
+    """Evaluate a job against resume text and return validated match JSON.
+
+    Transient Gemini/network errors are retried with exponential backoff.
+    """
     if not resume_text or not resume_text.strip():
         raise ValueError("resume_text is empty; cannot evaluate job.")
     if not isinstance(job, dict):
@@ -200,22 +245,31 @@ def evaluate_job(
     except Exception:
         config = {"response_mime_type": "application/json", "temperature": 0.2}
 
-    try:
-        response = client.models.generate_content(
-            model=model_name,
-            contents=prompt,
-            config=config,
-        )
-    except Exception as exc:  # noqa: BLE001 - re-raised with actionable context
-        message = str(exc)
-        lowered = message.lower()
-        if "not_found" in lowered or "404" in message or "no longer available" in lowered:
-            raise RuntimeError(
-                f"Gemini model '{model_name}' is unavailable for this API key. "
-                f"Choose another model in Settings (recommended: {RECOMMENDED_MODEL}) "
-                f"or pass --model. API said: {message}"
-            ) from exc
-        raise
+    attempts = max(1, int(max_attempts or DEFAULT_MAX_ATTEMPTS))
+    response = None
+    for attempt in range(1, attempts + 1):
+        try:
+            response = client.models.generate_content(
+                model=model_name,
+                contents=prompt,
+                config=config,
+            )
+            break
+        except Exception as exc:  # noqa: BLE001 - classified below
+            message = str(exc)
+            lowered = message.lower()
+            if "not_found" in lowered or "404" in message or "no longer available" in lowered:
+                raise RuntimeError(
+                    f"Gemini model '{model_name}' is unavailable for this API key. "
+                    f"Choose another model in Settings (recommended: {RECOMMENDED_MODEL}) "
+                    f"or pass --model. API said: {message}"
+                ) from exc
+            if attempt >= attempts or not is_retryable_error(exc):
+                raise
+            _sleep(retry_delay(attempt))
+
+    if response is None:  # pragma: no cover - defensive
+        raise RuntimeError("Gemini request failed without a response.")
 
     raw_text = _strip_code_fences(_extract_response_text(response))
     try:

@@ -44,6 +44,8 @@ if (-not $SkipTests) {
 }
 
 Write-Host "==> Building with PyInstaller" -ForegroundColor Cyan
+& $python tools\sync_version.py
+if ($LASTEXITCODE -ne 0) { throw "Version sync failed." }
 & $python -m PyInstaller --noconfirm --clean JobApplyBot.spec
 if ($LASTEXITCODE -ne 0) { throw "PyInstaller failed." }
 
@@ -66,5 +68,6 @@ if ($Installer) {
     }
     & $iscc "installer\JobApplyBot.iss"
     if ($LASTEXITCODE -ne 0) { throw "Inno Setup failed." }
-    Write-Host "==> Installer ready: installer\Output\JobApplyBot-Setup-1.0.0.exe" -ForegroundColor Green
+    $version = (& $python -c "from app.version import __version__; print(__version__)").Trim()
+    Write-Host "==> Installer ready: installer\Output\JobApplyBot-Setup-$version.exe" -ForegroundColor Green
 }

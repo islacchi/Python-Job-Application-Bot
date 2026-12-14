@@ -3,7 +3,7 @@
 ; Requires the PyInstaller output in dist\JobApplyBot (run build.ps1 first).
 
 #define AppName "Job Apply Bot"
-#define AppVersion "1.0.0"
+#include "version.iss"
 #define AppPublisher "Job Apply Bot"
 #define AppExeName "JobApplyBot.exe"
 

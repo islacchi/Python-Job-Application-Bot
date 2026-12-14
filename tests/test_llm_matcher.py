@@ -7,7 +7,9 @@ from src.llm_matcher import (
     RECOMMENDED_MODEL,
     evaluate_job,
     is_retired_model,
+    is_retryable_error,
     resolve_model,
+    retry_delay,
     validate_match_result,
 )
 
@@ -116,6 +118,68 @@ class TestLLMMatcher(unittest.TestCase):
         self.assertIn("retired-model", message)
         self.assertIn(RECOMMENDED_MODEL, message)
         self.assertIn("Settings", message)
+
+    def test_retryable_error_classification(self):
+        self.assertTrue(is_retryable_error(RuntimeError("503 UNAVAILABLE")))
+        self.assertTrue(is_retryable_error(TimeoutError("timed out")))
+        self.assertFalse(is_retryable_error(RuntimeError("400 INVALID_ARGUMENT")))
+        self.assertFalse(is_retryable_error(RuntimeError("404 NOT_FOUND")))
+
+    def test_retry_delay_backs_off_and_caps(self):
+        self.assertEqual(retry_delay(1), 2.0)
+        self.assertEqual(retry_delay(2), 4.0)
+        self.assertEqual(retry_delay(10), 30.0)
+
+    @staticmethod
+    def _valid_result():
+        return {
+            "applicant_name": "Jane Doe",
+            "fit_score": 88,
+            "matched_skills": ["Python"],
+            "subject": "Subject",
+            "body": "Body",
+        }
+
+    def test_evaluate_job_retries_transient_error(self):
+        fake_response = mock.Mock()
+        fake_response.text = json.dumps(self._valid_result())
+        fake_client = mock.Mock()
+        fake_client.models.generate_content.side_effect = [
+            RuntimeError("503 UNAVAILABLE"),
+            fake_response,
+        ]
+        job = {"company": "Acme", "role": "Dev", "job_description": "Build."}
+        with mock.patch(
+            "src.llm_matcher._get_client", return_value=fake_client
+        ), mock.patch("src.llm_matcher._sleep") as sleep_mock:
+            result = evaluate_job("Resume text", job, api_key="k", max_attempts=3)
+        self.assertEqual(result["fit_score"], 88)
+        self.assertEqual(fake_client.models.generate_content.call_count, 2)
+        sleep_mock.assert_called_once_with(2.0)
+
+    def test_evaluate_job_does_not_retry_permanent_error(self):
+        fake_client = mock.Mock()
+        fake_client.models.generate_content.side_effect = RuntimeError("400 INVALID_ARGUMENT")
+        job = {"company": "Acme", "role": "Dev", "job_description": "Build."}
+        with mock.patch(
+            "src.llm_matcher._get_client", return_value=fake_client
+        ), mock.patch("src.llm_matcher._sleep") as sleep_mock:
+            with self.assertRaises(RuntimeError):
+                evaluate_job("Resume text", job, api_key="k", max_attempts=3)
+        self.assertEqual(fake_client.models.generate_content.call_count, 1)
+        sleep_mock.assert_not_called()
+
+    def test_evaluate_job_gives_up_after_attempts(self):
+        fake_client = mock.Mock()
+        fake_client.models.generate_content.side_effect = RuntimeError("429 RESOURCE_EXHAUSTED")
+        job = {"company": "Acme", "role": "Dev", "job_description": "Build."}
+        with mock.patch(
+            "src.llm_matcher._get_client", return_value=fake_client
+        ), mock.patch("src.llm_matcher._sleep") as sleep_mock:
+            with self.assertRaises(RuntimeError):
+                evaluate_job("Resume text", job, api_key="k", max_attempts=2)
+        self.assertEqual(fake_client.models.generate_content.call_count, 2)
+        self.assertEqual(sleep_mock.call_count, 1)
 
 
 if __name__ == "__main__":
