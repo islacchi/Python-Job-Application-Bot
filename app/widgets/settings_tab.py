@@ -31,6 +31,7 @@ from app.context import AppContext
 from app.envfile import update_env_file
 from app.settings import AppSettings
 from app.theme import apply_theme
+from app.version import APP_NAME, __version__
 from app.workers import TaskWorker
 from src.gmail_api import connect as connect_gmail
 from src.gmail_api import disconnect as disconnect_gmail
@@ -207,6 +208,10 @@ class SettingsTab(QWidget):
         form.addRow("History DB:", self.history_db_label)
         self.portable_label = QLabel()
         form.addRow("Portable mode:", self.portable_label)
+        self.version_label = QLabel()
+        form.addRow("Version:", self.version_label)
+        self.update_check_btn = QPushButton("Check for updates")
+        form.addRow("", self._button_row(self.update_check_btn))
         self.open_data_btn = QPushButton("Open data folder")
         form.addRow("", self._button_row(self.open_data_btn))
         layout.addWidget(env_group)
@@ -257,6 +262,7 @@ class SettingsTab(QWidget):
         self.gmail_connect_btn.clicked.connect(self._connect_gmail)
         self.gmail_disconnect_btn.clicked.connect(self._disconnect_gmail)
         self.open_data_btn.clicked.connect(self._open_data_folder)
+        self.update_check_btn.clicked.connect(self._check_updates)
         self.context.settingChanged.connect(self._on_setting_changed)
 
     # -- state ------------------------------------------------------------
@@ -286,6 +292,7 @@ class SettingsTab(QWidget):
         self.data_dir_label.setText(str(paths.app_data_dir()))
         self.history_db_label.setText(str(paths.history_db_path()))
         self.portable_label.setText("Yes" if paths.is_portable() else "No")
+        self.version_label.setText(__version__)
         self.client_secret_edit.setText(settings.gmail_client_secret)
         self._refresh_gmail_status()
 
@@ -396,6 +403,13 @@ class SettingsTab(QWidget):
         folder = paths.env_file_path().parent
         folder.mkdir(parents=True, exist_ok=True)
         QDesktopServices.openUrl(QUrl.fromLocalFile(str(folder)))
+
+    def _check_updates(self) -> None:
+        checker = getattr(self.window(), "check_for_updates", None)
+        if callable(checker):
+            checker(manual=True)
+        else:
+            self.status_label.setText(f"{APP_NAME} {__version__}")
 
     def _test_gmail_login(self) -> None:
         sender = self.gmail_edit.text().strip()

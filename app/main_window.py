@@ -2,10 +2,13 @@
 
 from __future__ import annotations
 
+import html
+
+from PySide6.QtCore import QThreadPool
 from PySide6.QtGui import QAction, QCloseEvent, QIcon, QKeySequence
 from PySide6.QtWidgets import QLabel, QMainWindow, QMessageBox, QTabWidget
 
-from app import database, paths
+from app import database, paths, updates
 from app.context import AppContext
 from app.validation import Issue, validate_config
 from app.version import APP_NAME, __version__
@@ -14,6 +17,7 @@ from app.widgets.jobs_tab import JobsTab
 from app.widgets.resume_tab import ResumeTab
 from app.widgets.run_tab import RunTab
 from app.widgets.settings_tab import SettingsTab
+from app.workers import TaskWorker
 
 GEOMETRY_KEY = "main.geometry"
 TAB_INDEX_KEY = "ui.tab_index"
@@ -55,6 +59,11 @@ class MainWindow(QMainWindow):
         self.mode_label.setProperty("muted", True)
         self.mode_label.setToolTip(str(paths.history_db_path()))
         self.statusBar().addPermanentWidget(self.mode_label)
+        self.update_label = QLabel()
+        self.update_label.setOpenExternalLinks(True)
+        self.update_label.setVisible(False)
+        self.statusBar().addPermanentWidget(self.update_label)
+        self.check_for_updates()
 
     @staticmethod
     def _mode_text() -> str:
@@ -118,6 +127,9 @@ class MainWindow(QMainWindow):
         check_action = QAction("Check configuration", self)
         check_action.triggered.connect(self.check_configuration)
         help_menu.addAction(check_action)
+        update_action = QAction("Check for updates", self)
+        update_action.triggered.connect(lambda: self.check_for_updates(manual=True))
+        help_menu.addAction(update_action)
         about_action = QAction("About", self)
         about_action.triggered.connect(self._show_about)
         help_menu.addAction(about_action)
@@ -159,6 +171,49 @@ class MainWindow(QMainWindow):
             )
         self.set_configuration_issues(issues)
         return issues
+
+    # -- updates ----------------------------------------------------------
+    def check_for_updates(self, manual: bool = False) -> None:
+        url = updates.update_url()
+        if not url:
+            if manual:
+                QMessageBox.information(
+                    self,
+                    "Updates",
+                    "No update URL is configured.\n"
+                    f"Set {updates.UPDATE_URL_ENV} to enable update checks.",
+                )
+            return
+        worker = TaskWorker(updates.check_for_update, url)
+        worker.signals.result.connect(lambda info: self._on_update_result(info, manual))
+        QThreadPool.globalInstance().start(worker)
+
+    def _on_update_result(self, info, manual: bool) -> None:
+        if info is None:
+            if manual:
+                QMessageBox.information(
+                    self, "Updates", f"{APP_NAME} {__version__} is up to date."
+                )
+            return
+        if info.url:
+            self.update_label.setText(
+                f'<a href="{html.escape(info.url)}">'
+                f"Update {html.escape(info.version)} available</a>"
+            )
+        else:
+            self.update_label.setText(f"Update {html.escape(info.version)} available")
+        self.update_label.setVisible(True)
+        if manual or database.get_setting(
+            self.context.history, "updates.last_notified"
+        ) != info.version:
+            database.set_setting(self.context.history, "updates.last_notified", info.version)
+            self.statusBar().showMessage(f"{APP_NAME} {info.version} is available.", 10000)
+        if manual:
+            QMessageBox.information(
+                self,
+                "Update available",
+                f"{APP_NAME} {info.version} is available.\n{info.url}".strip(),
+            )
 
     def _show_about(self) -> None:
         QMessageBox.about(

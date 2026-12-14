@@ -1,0 +1,77 @@
+"""Tests for the optional update check."""
+
+from __future__ import annotations
+
+import json
+import urllib.error
+
+from app import updates
+
+
+class FakeResponse:
+    def __init__(self, payload):
+        self.payload = json.dumps(payload).encode("utf-8")
+
+    def read(self):
+        return self.payload
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *args):
+        return False
+
+
+def test_parse_and_compare_versions():
+    assert updates.parse_version("v1.2.3") == (1, 2, 3)
+    assert updates.parse_version("2.0") == (2, 0)
+    assert updates.parse_version("") == (0,)
+    assert updates.is_newer("1.3.0", "1.2.5")
+    assert not updates.is_newer("1.2.5", "1.2.5")
+    assert not updates.is_newer("1.2.4", "1.2.5")
+
+
+def test_check_manifest(monkeypatch):
+    payload = {"version": "9.9.9", "url": "https://example.test/dl", "notes": "New stuff"}
+    monkeypatch.setattr(
+        updates.urllib.request, "urlopen", lambda request, timeout: FakeResponse(payload)
+    )
+    info = updates.check_for_update("https://example.test/manifest.json")
+    assert info is not None
+    assert info.version == "9.9.9"
+    assert info.url == "https://example.test/dl"
+    assert info.notes == "New stuff"
+
+
+def test_check_github_release_shape(monkeypatch):
+    payload = {"tag_name": "v9.9.9", "html_url": "https://github.com/x/y", "body": "notes"}
+    monkeypatch.setattr(
+        updates.urllib.request, "urlopen", lambda request, timeout: FakeResponse(payload)
+    )
+    info = updates.check_for_update("https://api.github.test/latest")
+    assert info.version == "9.9.9"
+    assert info.url == "https://github.com/x/y"
+
+
+def test_no_update_when_same_or_older(monkeypatch):
+    payload = {"version": updates.__dict__["__version__"]}
+    monkeypatch.setattr(
+        updates.urllib.request, "urlopen", lambda request, timeout: FakeResponse(payload)
+    )
+    assert updates.check_for_update("https://example.test/manifest.json") is None
+
+
+def test_network_error_returns_none(monkeypatch):
+    def fail(request, timeout):
+        raise urllib.error.URLError("offline")
+
+    monkeypatch.setattr(updates.urllib.request, "urlopen", fail)
+    assert updates.check_for_update("https://example.test/manifest.json") is None
+
+
+def test_no_url_configured(monkeypatch):
+    monkeypatch.delenv(updates.UPDATE_URL_ENV, raising=False)
+    assert updates.update_url() is None
+    assert updates.check_for_update() is None
+    monkeypatch.setenv(updates.UPDATE_URL_ENV, "https://example.test/manifest.json")
+    assert updates.update_url() == "https://example.test/manifest.json"

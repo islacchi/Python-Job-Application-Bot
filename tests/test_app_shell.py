@@ -45,6 +45,31 @@ def test_configuration_issues_in_status_bar(qapp, context):
     window.close()
 
 
+def test_update_banner_and_notify_once(qapp, context):
+    from app.updates import UpdateInfo
+
+    window = MainWindow(context)
+    window._on_update_result(
+        UpdateInfo("9.9.9", "https://example.test/download"), manual=False
+    )
+    assert "9.9.9" in window.update_label.text()
+    assert "https://example.test/download" in window.update_label.text()
+    assert database.get_setting(context.history, "updates.last_notified") == "9.9.9"
+    window.close()
+
+
+def test_manual_update_check_without_url(qapp, context, monkeypatch):
+    from PySide6.QtWidgets import QMessageBox
+
+    shown = []
+    monkeypatch.setattr(QMessageBox, "information", lambda *args, **kwargs: shown.append(args))
+    window = MainWindow(context)
+    window.check_for_updates(manual=True)
+    assert shown
+    assert "JOB_APPLY_BOT_UPDATE_URL" in shown[0][2]
+    window.close()
+
+
 def test_window_geometry_persisted(qapp, context):
     window = MainWindow(context)
     window.resize(900, 640)
