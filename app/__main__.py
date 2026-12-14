@@ -10,6 +10,7 @@ from PySide6.QtWidgets import QApplication, QMessageBox
 
 from app import backups, database, paths
 from app.context import AppContext
+from app.credentials import load_into_environment
 from app.logging_setup import (
     StreamToLogger,
     get_logger,
@@ -76,6 +77,9 @@ def main(argv: list[str] | None = None) -> int:
     except Exception:
         # dotenv is optional; environment variables may already be set.
         pass
+    loaded = load_into_environment()
+    if loaded:
+        get_logger("app").info("Loaded %d credential(s) from secure storage", len(loaded))
 
     if sys.platform == "win32":
         try:

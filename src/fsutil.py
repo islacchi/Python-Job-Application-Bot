@@ -3,8 +3,36 @@
 from __future__ import annotations
 
 import os
+import subprocess
 import tempfile
 from pathlib import Path
+
+
+def restrict_permissions(path: str | Path) -> bool:
+    """Limit a file to the current user (icacls on Windows, chmod elsewhere)."""
+    target = Path(path)
+    if not target.exists():
+        return False
+    if os.name == "nt":
+        import getpass
+
+        user = os.environ.get("USERNAME") or getpass.getuser()
+        try:
+            result = subprocess.run(
+                ["icacls", str(target), "/inheritance:r", "/grant:r", f"{user}:F"],
+                capture_output=True,
+                text=True,
+                timeout=15,
+                check=False,
+            )
+        except (OSError, subprocess.SubprocessError):
+            return False
+        return result.returncode == 0
+    try:
+        target.chmod(0o600)
+    except OSError:
+        return False
+    return True
 
 
 def atomic_write_text(path: str | Path, text: str, encoding: str = "utf-8") -> None:

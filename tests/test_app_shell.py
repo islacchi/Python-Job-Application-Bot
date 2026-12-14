@@ -598,11 +598,13 @@ def test_settings_tab_saves_settings(qapp, context):
 
 
 def test_settings_tab_saves_credentials(qapp, context, tmp_path, monkeypatch):
+    from app import credentials as credentials_store
     from app import paths
 
     env_file = tmp_path / ".env"
     env_file.write_text("# comment\nGEMINI_API_KEY=old\nOTHER=keep\n", encoding="utf-8")
     monkeypatch.setattr(paths, "env_file_path", lambda: env_file)
+    monkeypatch.setattr(credentials_store, "available", lambda: False)
     monkeypatch.setenv("GEMINI_API_KEY", "old")
     monkeypatch.setenv("GMAIL_ADDRESS", "")
     monkeypatch.setenv("GMAIL_APP_PASSWORD", "")
@@ -620,4 +622,38 @@ def test_settings_tab_saves_credentials(qapp, context, tmp_path, monkeypatch):
     assert "GMAIL_ADDRESS=me@gmail.com" in text
     assert "GMAIL_APP_PASSWORD=app-pass" in text
     assert "OTHER=keep" in text
+    window.close()
+
+
+def test_settings_tab_saves_credentials_to_keychain(qapp, context, tmp_path, monkeypatch):
+    from app import credentials as credentials_store
+    from app import paths
+
+    env_file = tmp_path / ".env"
+    env_file.write_text("GEMINI_API_KEY=old\nGMAIL_APP_PASSWORD=old-pass\n", encoding="utf-8")
+    monkeypatch.setattr(paths, "env_file_path", lambda: env_file)
+    stored = {}
+    monkeypatch.setattr(credentials_store, "available", lambda: True)
+    monkeypatch.setattr(credentials_store, "backend_name", lambda: "Fake Keychain")
+    monkeypatch.setattr(
+        credentials_store,
+        "set_secret",
+        lambda name, value: bool(stored.__setitem__(name, value)) or True,
+    )
+    monkeypatch.setenv("GEMINI_API_KEY", "old")
+    monkeypatch.setenv("GMAIL_APP_PASSWORD", "old-pass")
+
+    window = MainWindow(context)
+    tab = window.settings_tab
+    tab.api_key_edit.setText("secret-key")
+    tab.gmail_edit.setText("me@gmail.com")
+    tab.gmail_password_edit.setText("secret-pass")
+    tab._save_credentials()
+
+    assert stored == {"GEMINI_API_KEY": "secret-key", "GMAIL_APP_PASSWORD": "secret-pass"}
+    text = env_file.read_text(encoding="utf-8")
+    assert "GEMINI_API_KEY=" not in text
+    assert "GMAIL_APP_PASSWORD=" not in text
+    assert "GMAIL_ADDRESS=me@gmail.com" in text
+    assert "Fake Keychain" in tab.status_label.text()
     window.close()

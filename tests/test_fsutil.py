@@ -48,3 +48,13 @@ def test_save_jobs_is_atomic(tmp_path, monkeypatch):
         batch.save_jobs(target, [{"company": "B", "role": "R2", "hr_email": "e2@x", "job_description": "D2"}])
     assert target.read_text(encoding="utf-8") == original
     assert list(tmp_path.glob("*.tmp")) == []
+
+
+def test_restrict_permissions(tmp_path):
+    target = tmp_path / "secret.txt"
+    target.write_text("token", encoding="utf-8")
+    assert fsutil.restrict_permissions(target)
+
+
+def test_restrict_permissions_missing_file(tmp_path):
+    assert not fsutil.restrict_permissions(tmp_path / "missing.txt")

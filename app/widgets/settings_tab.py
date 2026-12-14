@@ -25,6 +25,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from app import credentials as credentials_store
 from app import database, paths
 from app.context import AppContext
 from app.envfile import update_env_file
@@ -132,6 +133,10 @@ class SettingsTab(QWidget):
         self.gmail_password_edit.setEchoMode(QLineEdit.EchoMode.Password)
         self.gmail_password_edit.setPlaceholderText("Gmail App Password")
         form.addRow("Gmail app password:", self.gmail_password_edit)
+        self.credential_storage_label = QLabel()
+        self.credential_storage_label.setWordWrap(True)
+        self.credential_storage_label.setProperty("muted", True)
+        form.addRow("Storage:", self.credential_storage_label)
         self.env_path_label = QLabel()
         self.env_path_label.setProperty("muted", True)
         self.env_path_label.setWordWrap(True)
@@ -272,6 +277,12 @@ class SettingsTab(QWidget):
         self.gmail_password_edit.setText(os.environ.get("GMAIL_APP_PASSWORD", ""))
 
         self.env_path_label.setText(str(paths.env_file_path()))
+        backend = credentials_store.backend_name()
+        self.credential_storage_label.setText(
+            f"{backend} (API key and app password)"
+            if backend
+            else "Not available; credentials are stored in the .env file"
+        )
         self.data_dir_label.setText(str(paths.app_data_dir()))
         self.history_db_label.setText(str(paths.history_db_path()))
         self.portable_label.setText("Yes" if paths.is_portable() else "No")
@@ -366,8 +377,23 @@ class SettingsTab(QWidget):
             "GMAIL_APP_PASSWORD": self.gmail_password_edit.text().strip(),
         }
         env_path = paths.env_file_path()
+        stored_securely = False
+        if credentials_store.available():
+            stored_securely = all(
+                credentials_store.set_secret(name, updates[name])
+                for name in credentials_store.SECRET_FIELDS
+            )
         try:
-            update_env_file(env_path, updates)
+            if stored_securely:
+                # Secrets live in the OS keychain; keep only the address in .env.
+                env_updates = {
+                    "GEMINI_API_KEY": "",
+                    "GMAIL_APP_PASSWORD": "",
+                    "GMAIL_ADDRESS": updates["GMAIL_ADDRESS"],
+                }
+            else:
+                env_updates = updates
+            update_env_file(env_path, env_updates)
         except OSError as exc:
             QMessageBox.critical(self, "Credentials", f"Could not write {env_path}:\n{exc}")
             return
@@ -376,7 +402,13 @@ class SettingsTab(QWidget):
                 os.environ[key] = value
             else:
                 os.environ.pop(key, None)
-        self.status_label.setText(f"Credentials saved to {env_path}.")
+        if stored_securely:
+            backend = credentials_store.backend_name()
+            self.status_label.setText(
+                f"API key and app password saved to {backend}; address saved to {env_path}."
+            )
+        else:
+            self.status_label.setText(f"Credentials saved to {env_path}.")
 
     def _open_data_folder(self) -> None:
         folder = paths.ensure_app_data_dir()

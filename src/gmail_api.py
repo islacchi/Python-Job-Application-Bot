@@ -50,10 +50,9 @@ def save_credentials(credentials: Any, token_path: str | Path) -> None:
     path = Path(token_path)
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(credentials.to_json(), encoding="utf-8")
-    try:
-        path.chmod(0o600)
-    except OSError:
-        pass
+    from src.fsutil import restrict_permissions
+
+    restrict_permissions(path)
 
 
 def connect(
