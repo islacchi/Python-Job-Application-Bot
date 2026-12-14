@@ -83,6 +83,12 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         default=0,
         help="Stop sending after this many emails today (default: 0 = unlimited).",
     )
+    parser.add_argument(
+        "--evaluate-workers",
+        type=int,
+        default=1,
+        help="Concurrent Gemini evaluations, 1-5 (default: 1 = sequential).",
+    )
     return parser.parse_args(argv)
 
 
@@ -174,6 +180,7 @@ def main(argv: list[str] | None = None) -> int:
         gmail_token_path=args.gmail_token,
         send_delay=max(0.0, float(args.send_delay)),
         max_sends_per_day=max(0, int(args.max_sends_per_day)),
+        evaluate_workers=max(1, min(5, int(args.evaluate_workers))),
     )
 
     try:

@@ -12,6 +12,7 @@ import csv
 import io
 import json
 import os
+from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
 from threading import Event
@@ -50,6 +51,7 @@ class RunOptions:
     gmail_token_path: str | None = None
     send_delay: float = 0.0
     max_sends_per_day: int = 0  # 0 = unlimited
+    evaluate_workers: int = 1  # concurrent Gemini evaluations (1 = sequential)
 
 
 @dataclass
@@ -81,6 +83,20 @@ class JobOutcome:
             return int(value) if value is not None else None
         except (TypeError, ValueError):
             return None
+
+
+@dataclass
+class _PreparedJob:
+    """A job row prepared (or being evaluated) in the ordered pipeline."""
+
+    job: dict[str, str]
+    recipient: str = ""
+    label: str = ""
+    result: dict[str, Any] | None = None
+    error: Exception | None = None
+    already_sent: bool = False
+    from_cache: bool = False
+    cache_key: str | None = None
 
 
 class BatchCallbacks:
@@ -206,18 +222,101 @@ def run_batch(
             prune_llm_cache(conn)
         except Exception:  # noqa: BLE001 - cache maintenance is best effort
             pass
-        for index, job in enumerate(jobs, start=1):
-            _notify(callbacks, "progress", index - 1, total)
+        workers = max(1, min(5, int(options.evaluate_workers or 1)))
+
+        def _prepare(index: int) -> _PreparedJob:
+            job = jobs[index]
+            recipient = job["hr_email"].strip().lower()
+            prepared = _PreparedJob(
+                job=job,
+                recipient=recipient,
+                label=f"{job['company']} / {job['role']} <{recipient}>",
+            )
+            if is_already_sent(conn, recipient):
+                prepared.already_sent = True
+                return prepared
+            prepared.cache_key = cache_key(resume_text, job, model_name)
+            cached = get_llm_cache(conn, prepared.cache_key)
+            if cached:
+                try:
+                    prepared.result = validate_match_result(json.loads(cached))
+                    prepared.from_cache = True
+                except (ValueError, json.JSONDecodeError):
+                    prepared.result = None
+                    prepared.from_cache = False
+            return prepared
+
+        def _evaluations():
+            """Yield prepared jobs in order, evaluating up to ``workers`` ahead."""
+            executor = ThreadPoolExecutor(
+                max_workers=workers, thread_name_prefix="job-eval"
+            )
+            pending: dict[Future, tuple[int, _PreparedJob]] = {}
+            ready: dict[int, _PreparedJob] = {}
+            next_submit = 0
+            next_yield = 0
+            try:
+                while next_yield < total:
+                    if cancel.is_set():
+                        summary.cancelled = True
+                        return
+                    while (
+                        next_submit < total
+                        and len(pending) < workers
+                        and not cancel.is_set()
+                    ):
+                        prepared = _prepare(next_submit)
+                        if prepared.already_sent or prepared.result is not None:
+                            ready[next_submit] = prepared
+                        else:
+                            future = executor.submit(
+                                evaluate_job,
+                                resume_text,
+                                jobs[next_submit],
+                                model=options.model,
+                            )
+                            pending[future] = (next_submit, prepared)
+                        next_submit += 1
+
+                    if next_yield in ready:
+                        yield ready.pop(next_yield)
+                        next_yield += 1
+                        continue
+
+                    entry = next(
+                        (
+                            (future, data)
+                            for future, data in pending.items()
+                            if data[0] == next_yield
+                        ),
+                        None,
+                    )
+                    if entry is None:
+                        return
+                    future, (_, prepared) = entry
+                    try:
+                        prepared.result = future.result()
+                    except Exception as exc:  # noqa: BLE001 - reported per job
+                        prepared.error = exc
+                    pending.pop(future)
+                    yield prepared
+                    next_yield += 1
+            finally:
+                executor.shutdown(wait=False, cancel_futures=True)
+
+        for position, prepared in enumerate(_evaluations(), start=1):
+            _notify(callbacks, "progress", position - 1, total)
             if cancel.is_set():
                 summary.cancelled = True
                 break
 
-            recipient = job["hr_email"].strip().lower()
+            job = prepared.job
+            recipient = prepared.recipient
             company = job["company"]
             role = job["role"]
-            label = f"{company} / {role} <{recipient}>"
+            label = prepared.label
 
-            if is_already_sent(conn, recipient):
+            if prepared.already_sent:
                 _notify(callbacks, "log", f"[skip] Already sent: {label}")
                 summary.skipped += 1
                 _notify(
@@ -227,35 +326,26 @@ def run_batch(
                 )
                 continue
 
-            _notify(callbacks, "log", f"[eval] Evaluating: {label}")
-            key = cache_key(resume_text, job, model_name)
-            result = None
-            cached = get_llm_cache(conn, key)
-            if cached:
+            if prepared.error is not None:
+                category = classify_exception(prepared.error)
+                message = f"LLM evaluation failed for {label}: {prepared.error}"
+                _notify(callbacks, "log", f"[error:{category}] {message}", "error")
+                summary.skipped += 1
+                _notify(
+                    callbacks,
+                    "outcome",
+                    JobOutcome(job=job, status="error", error=message, category=category),
+                )
+                continue
+
+            result = prepared.result
+            if result is None:  # pragma: no cover - defensive
+                continue
+            if prepared.from_cache:
+                _notify(callbacks, "log", f"[cache] Reusing evaluation for {label}")
+            elif prepared.cache_key:
                 try:
-                    result = validate_match_result(json.loads(cached))
-                except (ValueError, json.JSONDecodeError):
-                    result = None
-                if result is not None:
-                    _notify(callbacks, "log", f"[cache] Reusing evaluation for {label}")
-            if result is None:
-                try:
-                    result = evaluate_job(resume_text, job, model=options.model)
-                except Exception as exc:  # noqa: BLE001 - per-job failure should not abort batch
-                    category = classify_exception(exc)
-                    message = f"LLM evaluation failed for {label}: {exc}"
-                    _notify(callbacks, "log", f"[error:{category}] {message}", "error")
-                    summary.skipped += 1
-                    _notify(
-                        callbacks,
-                        "outcome",
-                        JobOutcome(
-                            job=job, status="error", error=message, category=category
-                        ),
-                    )
-                    continue
-                try:
-                    put_llm_cache(conn, key, json.dumps(result))
+                    put_llm_cache(conn, prepared.cache_key, json.dumps(result))
                 except Exception as exc:  # noqa: BLE001 - caching is best effort
                     _notify(
                         callbacks,

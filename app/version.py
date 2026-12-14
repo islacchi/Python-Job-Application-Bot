@@ -4,4 +4,4 @@ from __future__ import annotations
 
 APP_NAME = "Job Apply Bot"
 APP_SLUG = "JobApplyBot"
-__version__ = "1.2.8"
+__version__ = "1.2.9"

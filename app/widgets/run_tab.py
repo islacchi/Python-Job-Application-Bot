@@ -148,6 +148,13 @@ class RunTab(QWidget):
         self.cap_spin.setSpecialValueText("Unlimited")
         self.cap_spin.setToolTip("Stop sending after this many emails today (0 = unlimited).")
         throttle_row.addWidget(self.cap_spin)
+        throttle_row.addWidget(QLabel("Eval workers:"))
+        self.workers_spin = QSpinBox()
+        self.workers_spin.setRange(1, 5)
+        self.workers_spin.setToolTip(
+            "Concurrent Gemini evaluations. Higher is faster but uses more rate limit."
+        )
+        throttle_row.addWidget(self.workers_spin)
         throttle_row.addStretch(1)
         config_layout.addLayout(throttle_row)
 
@@ -264,6 +271,9 @@ class RunTab(QWidget):
         self.cap_spin.valueChanged.connect(
             lambda value: self.context.update_setting("daily_send_cap", int(value))
         )
+        self.workers_spin.valueChanged.connect(
+            lambda value: self.context.update_setting("evaluate_workers", int(value))
+        )
         self.send_check.toggled.connect(self._on_send_toggled)
         self.start_btn.clicked.connect(self.start_run)
         self.stop_btn.clicked.connect(self.stop_run)
@@ -284,6 +294,7 @@ class RunTab(QWidget):
         self.delivery_combo.setCurrentIndex(index if index >= 0 else 0)
         self.delay_spin.setValue(settings.send_delay)
         self.cap_spin.setValue(settings.daily_send_cap)
+        self.workers_spin.setValue(settings.evaluate_workers)
 
     def _on_setting_changed(self, name: str) -> None:
         if name == "resume_path":
@@ -302,6 +313,8 @@ class RunTab(QWidget):
             self.delay_spin.setValue(self.context.settings.send_delay)
         elif name == "daily_send_cap":
             self.cap_spin.setValue(self.context.settings.daily_send_cap)
+        elif name == "evaluate_workers":
+            self.workers_spin.setValue(self.context.settings.evaluate_workers)
 
     def _effective_delivery(self) -> str:
         choice = self.delivery_combo.currentData() or "auto"
@@ -397,6 +410,7 @@ class RunTab(QWidget):
             self.force_ocr_check,
             self.delay_spin,
             self.cap_spin,
+            self.workers_spin,
         ):
             widget.setEnabled(not running)
 
@@ -481,6 +495,7 @@ class RunTab(QWidget):
             gmail_token_path=str(token_path),
             send_delay=float(self.delay_spin.value()),
             max_sends_per_day=int(self.cap_spin.value()),
+            evaluate_workers=int(self.workers_spin.value()),
         )
         self._run_id = database.start_run(
             self.context.history,

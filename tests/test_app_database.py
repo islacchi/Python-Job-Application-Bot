@@ -204,3 +204,13 @@ def test_app_settings_clamps_throttle(conn):
     settings = AppSettings.load(conn)
     assert settings.send_delay == 600
     assert settings.daily_send_cap == 0
+
+
+def test_app_settings_worker_roundtrip(conn):
+    settings = AppSettings.load(conn)
+    assert settings.evaluate_workers == 1
+    settings.evaluate_workers = 4
+    settings.save(conn)
+    assert AppSettings.load(conn).evaluate_workers == 4
+    database.set_setting(conn, "app.evaluate_workers", "99")
+    assert AppSettings.load(conn).evaluate_workers == 5

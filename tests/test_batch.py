@@ -363,6 +363,74 @@ def test_run_batch_reuses_llm_cache(tmp_path, fake_pipeline, monkeypatch):
     assert calls == ["hr@acme.test"]
 
 
+def test_run_batch_parallel_evaluation(tmp_path, fake_pipeline, monkeypatch):
+    import threading
+    import time
+
+    lock = threading.Lock()
+    state = {"active": 0, "peak": 0}
+
+    def slow_evaluate(resume_text, job, model=None):
+        with lock:
+            state["active"] += 1
+            state["peak"] = max(state["peak"], state["active"])
+        time.sleep(0.05)
+        with lock:
+            state["active"] -= 1
+        return {
+            "applicant_name": "Jane",
+            "fit_score": 90,
+            "matched_skills": [],
+            "subject": "S",
+            "body": "B",
+        }
+
+    monkeypatch.setattr(batch, "evaluate_job", slow_evaluate)
+    options = make_options(tmp_path, evaluate_workers=3)
+    Path(options.csv_path).write_text(
+        CSV_HEADER + "A,Dev,a@x.test,D1\nB,Dev,b@x.test,D2\nC,Dev,c@x.test,D3\n",
+        encoding="utf-8",
+    )
+    callbacks = RecordingCallbacks()
+    summary = run_batch(options, callbacks)
+    assert summary.evaluated == 3
+    assert state["peak"] > 1
+    # Results are still consumed in CSV order.
+    assert [outcome.job["company"] for outcome in callbacks.outcomes] == ["A", "B", "C"]
+
+
+def test_run_batch_sequential_by_default(tmp_path, fake_pipeline, monkeypatch):
+    import threading
+    import time
+
+    lock = threading.Lock()
+    state = {"active": 0, "peak": 0}
+
+    def slow_evaluate(resume_text, job, model=None):
+        with lock:
+            state["active"] += 1
+            state["peak"] = max(state["peak"], state["active"])
+        time.sleep(0.02)
+        with lock:
+            state["active"] -= 1
+        return {
+            "applicant_name": "Jane",
+            "fit_score": 90,
+            "matched_skills": [],
+            "subject": "S",
+            "body": "B",
+        }
+
+    monkeypatch.setattr(batch, "evaluate_job", slow_evaluate)
+    options = make_options(tmp_path)
+    Path(options.csv_path).write_text(
+        CSV_HEADER + "A,Dev,a@x.test,D1\nB,Dev,b@x.test,D2\n",
+        encoding="utf-8",
+    )
+    run_batch(options)
+    assert state["peak"] == 1
+
+
 def test_run_batch_interactive_skip_and_quit(tmp_path, fake_pipeline):
     callbacks = RecordingCallbacks()
     callbacks.decisions = ["skip"]

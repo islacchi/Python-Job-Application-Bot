@@ -57,6 +57,7 @@ class AppSettings:
     theme: str = "dark"  # dark | light
     send_delay: int = 5  # seconds between emails
     daily_send_cap: int = 0  # 0 = unlimited
+    evaluate_workers: int = 1  # concurrent Gemini evaluations (1-5)
 
     @classmethod
     def load(cls, conn: sqlite3.Connection) -> AppSettings:
@@ -73,13 +74,17 @@ class AppSettings:
                     values[item.name] = max(1, min(100, int(raw)))
                 except ValueError:
                     continue
-            elif item.name in {"send_delay", "daily_send_cap"}:
+            elif item.name in {"send_delay", "daily_send_cap", "evaluate_workers"}:
                 try:
-                    value = max(0, int(raw))
+                    value = int(raw)
                 except ValueError:
                     continue
-                limit = 600 if item.name == "send_delay" else 1000
-                values[item.name] = min(limit, value)
+                if item.name == "send_delay":
+                    values[item.name] = max(0, min(600, value))
+                elif item.name == "daily_send_cap":
+                    values[item.name] = max(0, min(1000, value))
+                else:
+                    values[item.name] = max(1, min(5, value))
             elif item.name == "model":
                 if not raw.strip() or is_retired_model(raw):
                     values[item.name] = _default_model()
