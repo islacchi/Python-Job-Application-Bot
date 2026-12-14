@@ -299,7 +299,7 @@ Credentials can be saved from the Settings tab or edited in `.env` directly. On 
 - Runs interrupted by a crash are marked failed on the next launch, and the History tab can reuse a past run's settings.
 - Rotating logs live in `logs\app.log` (2 MB × 5). Uncaught errors are logged and shown in a crash dialog.
 - Gemini calls retry transient errors with exponential backoff, and evaluations are cached by prompt version + resume + job + model + tone/length.
-- Set `JOB_APPLY_BOT_UPDATE_URL` to a JSON manifest (`{"version", "url", "notes"}`) or a GitHub latest-release API URL to enable the update check.
+- The update check uses this repository's GitHub releases by default. Override `JOB_APPLY_BOT_UPDATE_URL` with a JSON manifest (`{"version", "url", "notes"}`) or another GitHub API URL, or set it to `off` to disable checks.
 
 ### 6.2 Gmail API (OAuth2) instead of SMTP
 
@@ -341,6 +341,16 @@ $env:JOB_APPLY_BOT_CERT_PASSWORD = "..."
 ```
 
 CI (`.github/workflows/ci.yml`) runs on `windows-latest`: ruff, mypy, pytest with a coverage gate, then a PyInstaller build artifact.
+
+## 8) Publishing an update
+
+Update checks point at this repository's latest GitHub release by default:
+
+1. Bump `app/version.py` (for example `1.3.6`) and rebuild: `.\build.ps1 -Installer`.
+2. On GitHub: **Releases → Draft a new release**, tag it `v1.3.6`, add notes, and attach `JobApplyBot-Setup-1.3.6.exe` and/or `JobApplyBot-portable.zip`.
+3. Publish the release. Running apps compare versions on startup (and via **Help → Check for updates**) and show an "Update available" link in the status bar.
+
+To use a different source, set `JOB_APPLY_BOT_UPDATE_URL` to a JSON manifest (`{"version": "1.4.0", "url": "https://…", "notes": "…"}`) or another GitHub release API URL. Set it to `off` to disable checks.
 
 Optional OCR tools can be bundled for the portable build by placing them in `vendor\`:
 

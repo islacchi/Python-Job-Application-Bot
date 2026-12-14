@@ -17,6 +17,10 @@ from dataclasses import dataclass
 from app.version import __version__
 
 UPDATE_URL_ENV = "JOB_APPLY_BOT_UPDATE_URL"
+DEFAULT_UPDATE_URL = (
+    "https://api.github.com/repos/islacchi/Python-Job-Application-Bot/releases/latest"
+)
+_DISABLED_VALUES = {"off", "0", "none", "false", "disabled"}
 
 
 @dataclass(frozen=True)
@@ -39,8 +43,11 @@ def is_newer(latest: str, current: str = __version__) -> bool:
 
 
 def update_url() -> str | None:
+    """Manifest URL: env override, else the project's GitHub releases API."""
     value = (os.environ.get(UPDATE_URL_ENV) or "").strip()
-    return value or None
+    if value.lower() in _DISABLED_VALUES:
+        return None
+    return value or DEFAULT_UPDATE_URL
 
 
 def _from_payload(payload: dict) -> UpdateInfo:

@@ -24,7 +24,7 @@ def qapp():
 @pytest.fixture()
 def context(tmp_path, monkeypatch):
     monkeypatch.setenv("JOB_APPLY_BOT_PORTABLE", "1")
-    monkeypatch.delenv("JOB_APPLY_BOT_UPDATE_URL", raising=False)
+    monkeypatch.setenv("JOB_APPLY_BOT_UPDATE_URL", "off")
     monkeypatch.setattr(paths, "project_root", lambda: tmp_path)
     conn = database.init_history_db(tmp_path / "history.db")
     settings = AppSettings(

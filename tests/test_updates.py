@@ -69,9 +69,10 @@ def test_network_error_returns_none(monkeypatch):
     assert updates.check_for_update("https://example.test/manifest.json") is None
 
 
-def test_no_url_configured(monkeypatch):
+def test_update_url_default_and_override(monkeypatch):
     monkeypatch.delenv(updates.UPDATE_URL_ENV, raising=False)
-    assert updates.update_url() is None
-    assert updates.check_for_update() is None
+    assert updates.update_url() == updates.DEFAULT_UPDATE_URL
     monkeypatch.setenv(updates.UPDATE_URL_ENV, "https://example.test/manifest.json")
     assert updates.update_url() == "https://example.test/manifest.json"
+    monkeypatch.setenv(updates.UPDATE_URL_ENV, "off")
+    assert updates.update_url() is None
