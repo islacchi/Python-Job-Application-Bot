@@ -30,7 +30,13 @@ jobs:
       - name: Type check
         run: mypy app src
       - name: Test
-        run: python -m pytest -q
+        run: python -m pytest -q --cov=app --cov=src --cov-report=xml --cov-fail-under=75
+      - name: Upload coverage
+        uses: actions/upload-artifact@v4
+        with:
+          name: coverage
+          path: coverage.xml
+          retention-days: 14
       - name: Build Windows bundle
         run: python -m PyInstaller --noconfirm JobApplyBot.spec
       - name: Upload bundle
