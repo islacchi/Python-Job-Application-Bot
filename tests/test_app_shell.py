@@ -244,6 +244,59 @@ def test_run_tab_result_updates_summary(qapp, context):
     window.close()
 
 
+def test_history_tracking_save(qapp, context):
+    from PySide6.QtCore import QDate
+
+    from src.db import list_applications, log_application
+
+    log_application(
+        context.applications(),
+        company="Acme",
+        role="Dev",
+        recipient_email="hr@acme.test",
+        fit_score=80,
+        subject="Subject",
+        body="Body",
+        status="sent",
+    )
+    window = MainWindow(context)
+    history = window.history_tab
+    history.apps_table.selectRow(0)
+    history.stage_combo.setCurrentIndex(history.stage_combo.findData("interview"))
+    history.follow_up_enabled.setChecked(True)
+    history.follow_up_date.setDate(QDate(2026, 1, 1))
+    history.notes_edit.setPlainText("Call back")
+    history._save_tracking()
+
+    row = list_applications(context.applications())[0]
+    assert row["stage"] == "interview"
+    assert row["notes"] == "Call back"
+    assert row["follow_up_at"] == "2026-01-01"
+    window.close()
+
+
+def test_follow_up_badge(qapp, context):
+    from src.db import log_application, update_application_tracking
+
+    app_id = log_application(
+        context.applications(),
+        company="Acme",
+        role="Dev",
+        recipient_email="hr@acme.test",
+        fit_score=80,
+        subject="Subject",
+        body="Body",
+        status="sent",
+    )
+    update_application_tracking(
+        context.applications(), app_id, follow_up_at="2020-01-01"
+    )
+    window = MainWindow(context)
+    assert "1 follow-up" in window.follow_up_label.text()
+    assert not window.follow_up_label.isHidden()
+    window.close()
+
+
 def test_history_export_csv(qapp, context, tmp_path):
     from src.db import log_application
 

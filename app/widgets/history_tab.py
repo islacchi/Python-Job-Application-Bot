@@ -7,12 +7,14 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-from PySide6.QtCore import Qt, QTimer
+from PySide6.QtCore import QDate, Qt, QTimer
 from PySide6.QtGui import QColor
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QApplication,
+    QCheckBox,
     QComboBox,
+    QDateEdit,
     QFileDialog,
     QGroupBox,
     QHBoxLayout,
@@ -33,11 +35,14 @@ from PySide6.QtWidgets import (
 from app import backups, database, theme
 from app.context import AppContext
 from src.db import (
+    PIPELINE_STAGES,
     application_status_counts,
     clear_applications,
+    count_follow_ups_due,
     delete_application,
     list_applications,
     update_application_status,
+    update_application_tracking,
 )
 
 APPLICATION_EXPORT_FIELDS = [
@@ -48,6 +53,9 @@ APPLICATION_EXPORT_FIELDS = [
     "recipient_email",
     "fit_score",
     "status",
+    "stage",
+    "notes",
+    "follow_up_at",
     "subject",
     "body",
 ]
@@ -150,11 +158,19 @@ class HistoryTab(QWidget):
         self.status_filter.addItem("All statuses", "")
         for status in ("sent", "dry_run", "skipped"):
             self.status_filter.addItem(status, status)
+        self.stage_filter = QComboBox()
+        self.stage_filter.addItem("All stages", "")
+        for stage in PIPELINE_STAGES:
+            self.stage_filter.addItem(stage.replace("_", " ").title(), stage)
         self.search_edit = QLineEdit()
-        self.search_edit.setPlaceholderText("Search company, role, recipient or subject…")
+        self.search_edit.setPlaceholderText("Search company, role, recipient, subject or notes…")
         self.search_edit.setClearButtonEnabled(True)
+        self.follow_up_check = QCheckBox("Follow-ups due")
+        self.follow_up_check.setToolTip("Show open applications whose follow-up date has arrived")
         filters.addWidget(self.status_filter)
+        filters.addWidget(self.stage_filter)
         filters.addWidget(self.search_edit, 1)
+        filters.addWidget(self.follow_up_check)
         layout.addLayout(filters)
 
         actions = QHBoxLayout()
@@ -174,7 +190,9 @@ class HistoryTab(QWidget):
 
         splitter = QSplitter()
         splitter.setChildrenCollapsible(False)
-        self.apps_table = make_table(["Date", "Company", "Role", "Recipient", "Score", "Status"])
+        self.apps_table = make_table(
+            ["Date", "Company", "Role", "Recipient", "Score", "Status", "Stage"]
+        )
         set_column_modes(
             self.apps_table,
             {
@@ -184,6 +202,7 @@ class HistoryTab(QWidget):
                 3: QHeaderView.ResizeMode.Stretch,
                 4: QHeaderView.ResizeMode.ResizeToContents,
                 5: QHeaderView.ResizeMode.ResizeToContents,
+                6: QHeaderView.ResizeMode.ResizeToContents,
             },
         )
         splitter.addWidget(self.apps_table)
@@ -214,6 +233,36 @@ class HistoryTab(QWidget):
         self.app_body = QPlainTextEdit()
         self.app_body.setReadOnly(True)
         details_layout.addWidget(self.app_body, 1)
+
+        tracking = QGroupBox("Tracking")
+        tracking_layout = QVBoxLayout(tracking)
+        tracking_layout.setContentsMargins(10, 10, 10, 10)
+        tracking_layout.setSpacing(6)
+
+        tracking_row = QHBoxLayout()
+        tracking_row.addWidget(QLabel("Stage:"))
+        self.stage_combo = QComboBox()
+        for stage in PIPELINE_STAGES:
+            self.stage_combo.addItem(stage.replace("_", " ").title(), stage)
+        tracking_row.addWidget(self.stage_combo)
+        self.follow_up_enabled = QCheckBox("Follow-up:")
+        self.follow_up_date = QDateEdit()
+        self.follow_up_date.setCalendarPopup(True)
+        self.follow_up_date.setDisplayFormat("yyyy-MM-dd")
+        self.follow_up_date.setDate(QDate.currentDate())
+        self.follow_up_date.setEnabled(False)
+        tracking_row.addWidget(self.follow_up_enabled)
+        tracking_row.addWidget(self.follow_up_date)
+        tracking_row.addStretch(1)
+        self.save_tracking_btn = QPushButton("Save tracking")
+        tracking_row.addWidget(self.save_tracking_btn)
+        tracking_layout.addLayout(tracking_row)
+
+        self.notes_edit = QPlainTextEdit()
+        self.notes_edit.setPlaceholderText("Notes (interview dates, contacts, next steps…)")
+        self.notes_edit.setMaximumHeight(70)
+        tracking_layout.addWidget(self.notes_edit)
+        details_layout.addWidget(tracking)
 
         mark_row = QHBoxLayout()
         mark_row.setSpacing(8)
@@ -324,6 +373,10 @@ class HistoryTab(QWidget):
         self.refresh_apps_btn.clicked.connect(self._refresh_applications)
         self.refresh_runs_btn.clicked.connect(self._refresh_runs)
         self.status_filter.currentIndexChanged.connect(self._refresh_applications)
+        self.stage_filter.currentIndexChanged.connect(self._refresh_applications)
+        self.follow_up_check.toggled.connect(self._refresh_applications)
+        self.follow_up_enabled.toggled.connect(self.follow_up_date.setEnabled)
+        self.save_tracking_btn.clicked.connect(self._save_tracking)
         self.run_status_filter.currentIndexChanged.connect(self._refresh_runs)
         self.search_edit.textChanged.connect(lambda _: self._search_timer.start())
         self._search_timer.timeout.connect(self._refresh_applications)
@@ -360,11 +413,20 @@ class HistoryTab(QWidget):
     def _refresh_applications(self) -> None:
         previous_id = self._selected_application_id()
         status = self.status_filter.currentData() or None
+        stage = self.stage_filter.currentData() or None
         search = self.search_edit.text().strip() or None
+        follow_up_due = self.follow_up_check.isChecked()
         try:
             conn = self.context.applications()
-            rows = list_applications(conn, status=status, search=search)
+            rows = list_applications(
+                conn,
+                status=status,
+                stage=stage,
+                search=search,
+                follow_up_due=follow_up_due,
+            )
             counts = application_status_counts(conn)
+            due = count_follow_ups_due(conn)
         except Exception as exc:  # noqa: BLE001 - show DB problems inline
             self._application_rows = []
             self.apps_table.setRowCount(0)
@@ -386,18 +448,19 @@ class HistoryTab(QWidget):
                         row.get("recipient_email"),
                         row.get("fit_score"),
                         row.get("status"),
+                        row.get("stage") or "applied",
                     ],
                     status=str(row.get("status", "")),
                 )
         finally:
             self.apps_table.setUpdatesEnabled(True)
 
-        self.app_subject.clear()
-        self.app_body.clear()
+        self._clear_details()
         total = sum(counts.values())
         self.apps_stats_label.setText(
             f"All time: {total} · sent {counts.get('sent', 0)} · "
-            f"dry-run {counts.get('dry_run', 0)} · skipped {counts.get('skipped', 0)}"
+            f"dry-run {counts.get('dry_run', 0)} · skipped {counts.get('skipped', 0)} · "
+            f"follow-ups due {due}"
         )
         self.status_label.setText(f"{len(rows)} application(s) shown.")
         if previous_id is not None:
@@ -468,6 +531,16 @@ class HistoryTab(QWidget):
         return None
 
     # -- details ----------------------------------------------------------
+    def _clear_details(self) -> None:
+        self.app_subject.clear()
+        self.app_body.clear()
+        self.stage_combo.setCurrentIndex(0)
+        self.follow_up_enabled.setChecked(False)
+        self.follow_up_date.setEnabled(False)
+        self.follow_up_date.setDate(QDate.currentDate())
+        self.notes_edit.clear()
+        self.save_tracking_btn.setEnabled(False)
+
     def _show_application_details(self) -> None:
         index = self._selected_table_row(self.apps_table)
         if index < 0 or index >= len(self._application_rows):
@@ -475,6 +548,46 @@ class HistoryTab(QWidget):
         row = self._application_rows[index]
         self.app_subject.setText(str(row.get("subject") or ""))
         self.app_body.setPlainText(str(row.get("body") or ""))
+
+        stage = str(row.get("stage") or "applied")
+        stage_index = self.stage_combo.findData(stage)
+        self.stage_combo.setCurrentIndex(stage_index if stage_index >= 0 else 0)
+        follow_up = str(row.get("follow_up_at") or "")
+        if follow_up:
+            parsed = QDate.fromString(follow_up[:10], "yyyy-MM-dd")
+            self.follow_up_enabled.setChecked(True)
+            self.follow_up_date.setEnabled(True)
+            self.follow_up_date.setDate(parsed if parsed.isValid() else QDate.currentDate())
+        else:
+            self.follow_up_enabled.setChecked(False)
+            self.follow_up_date.setEnabled(False)
+            self.follow_up_date.setDate(QDate.currentDate())
+        self.notes_edit.setPlainText(str(row.get("notes") or ""))
+        self.save_tracking_btn.setEnabled(True)
+
+    def _save_tracking(self) -> None:
+        index = self._selected_table_row(self.apps_table)
+        if index < 0 or index >= len(self._application_rows):
+            return
+        row = self._application_rows[index]
+        follow_up = (
+            self.follow_up_date.date().toString("yyyy-MM-dd")
+            if self.follow_up_enabled.isChecked()
+            else ""
+        )
+        try:
+            update_application_tracking(
+                self.context.applications(),
+                int(row["id"]),
+                stage=self.stage_combo.currentData(),
+                notes=self.notes_edit.toPlainText().strip(),
+                follow_up_at=follow_up,
+            )
+        except Exception as exc:  # noqa: BLE001
+            QMessageBox.critical(self, "Tracking", str(exc))
+            return
+        self.status_label.setText("Tracking saved.")
+        self._refresh_applications()
 
     def _load_run_items(self) -> None:
         run_id = self._selected_run_id()

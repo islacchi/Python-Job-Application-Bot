@@ -18,6 +18,7 @@ from app.widgets.resume_tab import ResumeTab
 from app.widgets.run_tab import RunTab
 from app.widgets.settings_tab import SettingsTab
 from app.workers import TaskWorker
+from src.db import count_follow_ups_due
 
 GEOMETRY_KEY = "main.geometry"
 TAB_INDEX_KEY = "ui.tab_index"
@@ -63,7 +64,26 @@ class MainWindow(QMainWindow):
         self.update_label.setOpenExternalLinks(True)
         self.update_label.setVisible(False)
         self.statusBar().addPermanentWidget(self.update_label)
+        self.follow_up_label = QLabel()
+        self.follow_up_label.setProperty("muted", True)
+        self.follow_up_label.setVisible(False)
+        self.statusBar().addPermanentWidget(self.follow_up_label)
+        self.refresh_follow_ups()
+        self.context.runFinished.connect(self.refresh_follow_ups)
+        self.context.settingChanged.connect(self._on_context_setting_changed)
         self.check_for_updates()
+
+    def _on_context_setting_changed(self, name: str) -> None:
+        if name == "db_path":
+            self.refresh_follow_ups()
+
+    def refresh_follow_ups(self) -> None:
+        try:
+            due = count_follow_ups_due(self.context.applications())
+        except Exception:  # noqa: BLE001 - never block the UI on a DB problem
+            due = 0
+        self.follow_up_label.setText(f"{due} follow-up(s) due")
+        self.follow_up_label.setVisible(due > 0)
 
     @staticmethod
     def _mode_text() -> str:

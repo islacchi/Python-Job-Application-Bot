@@ -2,13 +2,17 @@
 
 from __future__ import annotations
 
+import pytest
+
 from src.db import (
     application_status_counts,
+    count_follow_ups_due,
     count_sent_since,
     init_db,
     list_applications,
     local_day_start_iso,
     log_application,
+    update_application_tracking,
 )
 
 
@@ -82,6 +86,50 @@ def test_application_status_counts(tmp_path):
     conn = init_db(tmp_path / "applications.db")
     seed(conn)
     assert application_status_counts(conn) == {"sent": 1, "dry_run": 1, "skipped": 1}
+    conn.close()
+
+
+def test_tracking_and_follow_ups(tmp_path):
+    conn = init_db(tmp_path / "applications.db")
+    app_id = log_application(
+        conn,
+        company="Acme",
+        role="Dev",
+        recipient_email="hr@acme.test",
+        fit_score=80,
+        subject="S",
+        body="B",
+        status="sent",
+    )
+    update_application_tracking(
+        conn, app_id, stage="interview", notes="Round 2", follow_up_at="2020-01-01"
+    )
+    row = list_applications(conn)[0]
+    assert row["stage"] == "interview"
+    assert row["notes"] == "Round 2"
+    assert count_follow_ups_due(conn) == 1
+    assert len(list_applications(conn, stage="interview")) == 1
+    assert len(list_applications(conn, follow_up_due=True)) == 1
+
+    # Closed stages are no longer due.
+    update_application_tracking(conn, app_id, stage="offer")
+    assert count_follow_ups_due(conn) == 0
+    assert list_applications(conn, follow_up_due=True) == []
+
+    # Re-logging delivery status keeps tracking data.
+    log_application(
+        conn,
+        company="Acme",
+        role="Dev",
+        recipient_email="hr@acme.test",
+        fit_score=80,
+        subject="S",
+        body="B",
+        status="sent",
+    )
+    assert list_applications(conn)[0]["stage"] == "offer"
+    with pytest.raises(ValueError):
+        update_application_tracking(conn, app_id, stage="bogus")
     conn.close()
 
 

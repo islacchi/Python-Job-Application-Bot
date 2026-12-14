@@ -14,7 +14,9 @@ from typing import Any
 
 from src.migrations import apply_migrations
 
-PIPELINE_SCHEMA_VERSION = 2
+PIPELINE_SCHEMA_VERSION = 3
+PIPELINE_STAGES = ("applied", "replied", "interview", "offer", "rejected", "withdrawn")
+CLOSED_STAGES = ("offer", "rejected", "withdrawn")
 
 
 def _migration_1_initial(conn: sqlite3.Connection) -> None:
@@ -56,6 +58,21 @@ def _migration_2_indexes(conn: sqlite3.Connection) -> None:
 
 
 PIPELINE_MIGRATIONS = [_migration_1_initial, _migration_2_indexes]
+
+
+def _migration_3_tracking(conn: sqlite3.Connection) -> None:
+    conn.execute(
+        "ALTER TABLE applications ADD COLUMN stage TEXT NOT NULL DEFAULT 'applied'"
+    )
+    conn.execute("ALTER TABLE applications ADD COLUMN notes TEXT")
+    conn.execute("ALTER TABLE applications ADD COLUMN follow_up_at TEXT")
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_applications_stage ON applications(stage)")
+    conn.execute(
+        "CREATE INDEX IF NOT EXISTS idx_applications_follow_up ON applications(follow_up_at)"
+    )
+
+
+PIPELINE_MIGRATIONS.append(_migration_3_tracking)
 
 
 def _utc_now_iso() -> str:
@@ -207,6 +224,9 @@ def list_applications(
     status: str | None = None,
     search: str | None = None,
     limit: int = 500,
+    stage: str | None = None,
+    follow_up_due: bool = False,
+    on_date: str | None = None,
 ) -> list[dict[str, Any]]:
     """Return recent application records, newest first, with optional filters."""
     query = "SELECT * FROM applications"
@@ -215,16 +235,83 @@ def list_applications(
     if status:
         clauses.append("status = ?")
         params.append(status)
+    if stage:
+        clauses.append("stage = ?")
+        params.append(stage)
+    if follow_up_due:
+        day = on_date or today_iso()
+        placeholders = ", ".join("?" for _ in CLOSED_STAGES)
+        clauses.append(
+            f"follow_up_at IS NOT NULL AND follow_up_at != '' AND follow_up_at <= ? "
+            f"AND stage NOT IN ({placeholders})"
+        )
+        params.append(day)
+        params.extend(CLOSED_STAGES)
     if search:
         like = f"%{search.strip()}%"
-        clauses.append("(company LIKE ? OR role LIKE ? OR recipient_email LIKE ? OR subject LIKE ?)")
-        params.extend([like, like, like, like])
+        clauses.append(
+            "(company LIKE ? OR role LIKE ? OR recipient_email LIKE ? OR subject LIKE ? "
+            "OR notes LIKE ?)"
+        )
+        params.extend([like, like, like, like, like])
     if clauses:
         query += " WHERE " + " AND ".join(clauses)
     query += " ORDER BY id DESC LIMIT ?"
     params.append(max(1, int(limit)))
     rows = conn.execute(query, params).fetchall()
     return [dict(row) for row in rows]
+
+
+def update_application_tracking(
+    conn: sqlite3.Connection,
+    application_id: int,
+    *,
+    stage: str | None = None,
+    notes: str | None = None,
+    follow_up_at: str | None = None,
+) -> None:
+    """Update the pipeline stage, notes and/or follow-up date of a record."""
+    fields: list[str] = []
+    params: list[Any] = []
+    if stage is not None:
+        if stage not in PIPELINE_STAGES:
+            raise ValueError(f"Invalid stage: {stage}")
+        fields.append("stage = ?")
+        params.append(stage)
+    if notes is not None:
+        fields.append("notes = ?")
+        params.append(notes)
+    if follow_up_at is not None:
+        fields.append("follow_up_at = ?")
+        params.append(follow_up_at or None)
+    if not fields:
+        return
+    params.append(application_id)
+    conn.execute(f"UPDATE applications SET {', '.join(fields)} WHERE id = ?", params)
+    conn.commit()
+
+
+def today_iso() -> str:
+    return datetime.now().astimezone().date().isoformat()
+
+
+def count_follow_ups_due(conn: sqlite3.Connection, on_date: str | None = None) -> int:
+    """Count open applications whose follow-up date is today or earlier."""
+    day = on_date or today_iso()
+    placeholders = ", ".join("?" for _ in CLOSED_STAGES)
+    row = conn.execute(
+        f"SELECT COUNT(*) FROM applications WHERE follow_up_at IS NOT NULL "
+        f"AND follow_up_at != '' AND follow_up_at <= ? AND stage NOT IN ({placeholders})",
+        (day, *CLOSED_STAGES),
+    ).fetchone()
+    return int(row[0])
+
+
+def application_stage_counts(conn: sqlite3.Connection) -> dict[str, int]:
+    rows = conn.execute(
+        "SELECT stage, COUNT(*) AS count FROM applications GROUP BY stage"
+    ).fetchall()
+    return {(row["stage"] or "applied"): int(row["count"]) for row in rows}
 
 
 def application_status_counts(conn: sqlite3.Connection) -> dict[str, int]:
