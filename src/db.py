@@ -12,6 +12,51 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Optional
 
+from src.migrations import apply_migrations
+
+PIPELINE_SCHEMA_VERSION = 2
+
+
+def _migration_1_initial(conn: sqlite3.Connection) -> None:
+    conn.execute(
+        """
+        CREATE TABLE IF NOT EXISTS applications (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            company TEXT NOT NULL,
+            role TEXT NOT NULL,
+            recipient_email TEXT NOT NULL UNIQUE,
+            fit_score INTEGER,
+            subject TEXT,
+            body TEXT,
+            status TEXT NOT NULL,
+            applied_at TEXT NOT NULL
+        )
+        """
+    )
+    conn.execute(
+        """
+        CREATE TABLE IF NOT EXISTS resume_cache (
+            file_hash TEXT PRIMARY KEY,
+            extracted_text TEXT NOT NULL,
+            extraction_method TEXT NOT NULL,
+            updated_at TEXT NOT NULL
+        )
+        """
+    )
+
+
+def _migration_2_indexes(conn: sqlite3.Connection) -> None:
+    conn.execute(
+        "CREATE INDEX IF NOT EXISTS idx_applications_recipient ON applications(recipient_email)"
+    )
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_applications_status ON applications(status)")
+    conn.execute(
+        "CREATE INDEX IF NOT EXISTS idx_applications_applied_at ON applications(applied_at)"
+    )
+
+
+PIPELINE_MIGRATIONS = [_migration_1_initial, _migration_2_indexes]
+
 
 def _utc_now_iso() -> str:
     return datetime.now(timezone.utc).isoformat()
@@ -30,42 +75,9 @@ def get_connection(db_path: str) -> sqlite3.Connection:
 
 
 def init_db(db_path: str) -> sqlite3.Connection:
-    """Initialize the database (creating tables if needed) and return a connection."""
+    """Open the pipeline database and apply pending schema migrations."""
     conn = get_connection(db_path)
-    cur = conn.cursor()
-    cur.execute(
-        """
-        CREATE TABLE IF NOT EXISTS applications (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            company TEXT NOT NULL,
-            role TEXT NOT NULL,
-            recipient_email TEXT NOT NULL UNIQUE,
-            fit_score INTEGER,
-            subject TEXT,
-            body TEXT,
-            status TEXT NOT NULL,
-            applied_at TEXT NOT NULL
-        )
-        """
-    )
-    cur.execute(
-        """
-        CREATE TABLE IF NOT EXISTS resume_cache (
-            file_hash TEXT PRIMARY KEY,
-            extracted_text TEXT NOT NULL,
-            extraction_method TEXT NOT NULL,
-            updated_at TEXT NOT NULL
-        )
-        """
-    )
-    cur.execute(
-        "CREATE INDEX IF NOT EXISTS idx_applications_recipient ON applications(recipient_email)"
-    )
-    cur.execute("CREATE INDEX IF NOT EXISTS idx_applications_status ON applications(status)")
-    cur.execute(
-        "CREATE INDEX IF NOT EXISTS idx_applications_applied_at ON applications(applied_at)"
-    )
-    conn.commit()
+    apply_migrations(conn, PIPELINE_MIGRATIONS)
     return conn
 
 

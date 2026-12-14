@@ -27,6 +27,10 @@ def test_schema_tables_created(conn):
 
 def test_connection_tuning(conn):
     assert str(conn.execute("PRAGMA journal_mode").fetchone()[0]).lower() == "wal"
+    from app.database import HISTORY_SCHEMA_VERSION
+    from src.migrations import schema_version
+
+    assert schema_version(conn) == HISTORY_SCHEMA_VERSION
     indexes = {
         row["name"]
         for row in conn.execute("SELECT name FROM sqlite_master WHERE type = 'index'")

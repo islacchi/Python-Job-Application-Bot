@@ -15,52 +15,68 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Optional
 
-SCHEMA = """
-CREATE TABLE IF NOT EXISTS runs (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    started_at TEXT NOT NULL,
-    finished_at TEXT,
-    mode TEXT NOT NULL,
-    min_score INTEGER NOT NULL,
-    model TEXT,
-    resume_path TEXT,
-    csv_path TEXT,
-    status TEXT NOT NULL,
-    evaluated INTEGER NOT NULL DEFAULT 0,
-    sent INTEGER NOT NULL DEFAULT 0,
-    dry_run INTEGER NOT NULL DEFAULT 0,
-    skipped INTEGER NOT NULL DEFAULT 0,
-    error TEXT
-);
+from src.migrations import apply_migrations
 
-CREATE TABLE IF NOT EXISTS run_items (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    run_id INTEGER NOT NULL REFERENCES runs(id) ON DELETE CASCADE,
-    company TEXT,
-    role TEXT,
-    recipient_email TEXT,
-    fit_score INTEGER,
-    status TEXT NOT NULL,
-    subject TEXT,
-    body TEXT,
-    error TEXT,
-    created_at TEXT NOT NULL
-);
+HISTORY_SCHEMA_VERSION = 1
 
-CREATE INDEX IF NOT EXISTS idx_run_items_run_id ON run_items(run_id);
-CREATE INDEX IF NOT EXISTS idx_runs_started_at ON runs(started_at);
+SCHEMA_STATEMENTS = [
+    """
+    CREATE TABLE IF NOT EXISTS runs (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        started_at TEXT NOT NULL,
+        finished_at TEXT,
+        mode TEXT NOT NULL,
+        min_score INTEGER NOT NULL,
+        model TEXT,
+        resume_path TEXT,
+        csv_path TEXT,
+        status TEXT NOT NULL,
+        evaluated INTEGER NOT NULL DEFAULT 0,
+        sent INTEGER NOT NULL DEFAULT 0,
+        dry_run INTEGER NOT NULL DEFAULT 0,
+        skipped INTEGER NOT NULL DEFAULT 0,
+        error TEXT
+    )
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS run_items (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        run_id INTEGER NOT NULL REFERENCES runs(id) ON DELETE CASCADE,
+        company TEXT,
+        role TEXT,
+        recipient_email TEXT,
+        fit_score INTEGER,
+        status TEXT NOT NULL,
+        subject TEXT,
+        body TEXT,
+        error TEXT,
+        created_at TEXT NOT NULL
+    )
+    """,
+    "CREATE INDEX IF NOT EXISTS idx_run_items_run_id ON run_items(run_id)",
+    "CREATE INDEX IF NOT EXISTS idx_runs_started_at ON runs(started_at)",
+    """
+    CREATE TABLE IF NOT EXISTS settings (
+        key TEXT PRIMARY KEY,
+        value TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+    )
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS window_state (
+        key TEXT PRIMARY KEY,
+        value BLOB NOT NULL
+    )
+    """,
+]
 
-CREATE TABLE IF NOT EXISTS settings (
-    key TEXT PRIMARY KEY,
-    value TEXT NOT NULL,
-    updated_at TEXT NOT NULL
-);
 
-CREATE TABLE IF NOT EXISTS window_state (
-    key TEXT PRIMARY KEY,
-    value BLOB NOT NULL
-);
-"""
+def _migration_1_initial(conn: sqlite3.Connection) -> None:
+    for statement in SCHEMA_STATEMENTS:
+        conn.execute(statement)
+
+
+HISTORY_MIGRATIONS = [_migration_1_initial]
 
 
 def _utc_now_iso() -> str:
@@ -81,10 +97,9 @@ def connect(db_path: str | Path) -> sqlite3.Connection:
 
 
 def init_history_db(db_path: str | Path) -> sqlite3.Connection:
-    """Open (and create if needed) the history database."""
+    """Open the history database and apply pending schema migrations."""
     conn = connect(db_path)
-    conn.executescript(SCHEMA)
-    conn.commit()
+    apply_migrations(conn, HISTORY_MIGRATIONS)
     return conn
 
 

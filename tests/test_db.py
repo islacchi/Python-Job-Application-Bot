@@ -25,6 +25,10 @@ class TestDB(unittest.TestCase):
     def test_connection_tuning_and_indexes(self):
         mode = self.conn.execute("PRAGMA journal_mode").fetchone()[0]
         self.assertEqual(str(mode).lower(), "wal")
+        from src.db import PIPELINE_SCHEMA_VERSION
+        from src.migrations import schema_version
+
+        self.assertEqual(schema_version(self.conn), PIPELINE_SCHEMA_VERSION)
         indexes = {
             row[0] for row in self.conn.execute("SELECT name FROM sqlite_master WHERE type='index'")
         }
