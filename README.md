@@ -13,7 +13,7 @@ It reads a resume PDF, compares it against job rows from a CSV, asks Gemini to s
 
 ## Features
 
-- Native desktop UI (PySide6, dark and light themes): resume preview with drag-drop, sortable/filterable jobs table with description editor, background batch runs with live stats and draft review, exportable history and settings
+- Native desktop UI (PySide6, dark and light themes): a sidebar shell with seven pages (Dashboard, Profile, Jobs, Campaign, Tracker, Activity, Settings) and a centralized design system (reusable cards, stat tiles, status chips, drawers, path fields and segmented controls); dashboard setup checklist, resume preview, sortable/filterable jobs table with description editor, background batch runs with live stats and draft review, tracker with filters/Kanban, activity with scheduled and past runs, and settings
 - Keyboard shortcuts and menu actions for the common workflows
 - Multi-tier resume extraction with fallback: `pypdf` -> `pdfplumber` -> Tesseract OCR (`pdf2image` + `pytesseract`)
 - SHA-256 resume caching in SQLite (avoids re-parsing/OCR when the same PDF is used again)
@@ -35,12 +35,12 @@ It reads a resume PDF, compares it against job rows from a CSV, asks Gemini to s
 │   └── applications.db       # Auto-created SQLite database
 ├── app/                      # PySide6 desktop application
 │   ├── __main__.py           # Desktop entrypoint (python -m app)
-│   ├── main_window.py        # Tabbed main window
+│   ├── main_window.py        # Re-exports the redesigned window from ui/
 │   ├── theme.py              # Dark/light Qt palettes + shared stylesheet
 │   ├── theme_qss.py          # Tokenized Qt stylesheet template
 │   ├── database.py           # history.db storage (runs, schedules, settings, geometry)
 │   ├── settings.py           # Persisted desktop preferences
-│   ├── context.py            # Shared state between tabs
+│   ├── context.py            # Shared state between pages
 │   ├── workers.py            # QThreadPool batch/task workers
 │   ├── backups.py            # Rotating SQLite backups
 │   ├── credentials.py        # OS keychain storage (+ .env fallback)
@@ -50,7 +50,14 @@ It reads a resume PDF, compares it against job rows from a CSV, asks Gemini to s
 │   ├── single_instance.py    # One-window guard
 │   ├── updates.py            # Optional update check
 │   ├── validation.py         # Startup configuration checks
-│   └── widgets/              # Resume, Jobs, Run, History, Settings tabs + dialogs
+│   └── widgets/              # Legacy tab dialogs (Resume, Jobs, Run, History, Settings)
+├── ui/                      # Redesigned desktop UI package
+│   ├── main_window.py       # Sidebar shell + navigation
+│   ├── app_state.py         # Shared state service (settings, data-change signals)
+│   ├── utils.py             # Shared helpers (timestamps, etc.)
+│   ├── pages/               # One module per page (dashboard, profile, jobs, campaign, tracker, activity, settings)
+│   ├── widgets/             # Reusable widgets (card, stat tile, status chip, empty state, drawer, path field, segmented)
+│   └── theme/               # Design tokens, theme.qss and apply_theme
 ├── src/
 │   ├── __init__.py
 │   ├── batch.py              # Reusable batch pipeline (CLI + UI)
@@ -272,17 +279,19 @@ python desktop.py
 python -m app
 ```
 
-The desktop app wraps the same pipeline in a native Qt UI:
+The desktop app wraps the same pipeline in a native Qt UI with a sidebar navigation (pages: Dashboard, Profile, Jobs, Campaign, Tracker, Activity, Settings):
 
-- **Resume**: pick (or drag in) a resume PDF, optionally force OCR, extract and preview the text in the background. Named **profiles** let you switch between multiple resume files.
-- **Jobs**: load the CSV into a sortable, filterable table (or drag the file onto the tab), edit cells inline, open long descriptions in a dedicated editor, duplicate/remove rows, and save back with validation (required fields + duplicate HR emails).
-- **Run**: choose model, minimum score, cover-letter tone/length, delivery method, evaluation workers, send delay and daily cap. Run in dry-run or send mode, optionally review every draft (with editable subject/body). Runs happen in a background thread with stat cards, a live job-results table, elapsed timer, progress bar, and a capped log you can copy or save. **Schedule…** queues a run for later.
-- **History**: debounced search, status/stage filters, follow-up-due filter, pagination, all-time totals, copyable drafts, tracking (stage, notes, follow-up date), “mark as sent”, delete/clear records, suppression, IMAP reply check, and CSV export for applications and run items.
-- **Settings**: paths and defaults, dark/light theme, resume suppression list, Gmail/SMTP credentials, Gmail API OAuth connect/disconnect, and environment info.
+- **Dashboard**: setup checklist (Resume, Jobs, Gemini key, Gmail connection), all-time stats (sent, dry-run, skipped, follow-ups due), next scheduled run, and the primary **Start campaign** action.
+- **Profile**: pick (or drag in) the resume PDF (the only place it is chosen), resume profiles as selectable cards, extraction with multi-tier fallback and optional OCR, extracted text preview.
+- **Jobs**: load the CSV into a sortable, filterable table (or drag the file onto the page), search, add/duplicate/remove rows via a side editor drawer with unsaved-changes tracking, and save back with validation (required fields + duplicate HR emails).
+- **Campaign**: read-only source summary, matching settings (Gemini model, minimum fit score) and sending options (Dry-run/Send emails, delivery method, delay, daily cap, eval workers, review each draft, cover-letter tone/length). Live stat tiles, progress bar with elapsed/ETA, a results table, and a collapsible log with copy/save/clear.
+- **Tracker**: applications table with status/stage filters, search, pagination, a Kanban toggle grouped by stage, and a detail drawer with copy buttons plus tracking actions (mark as sent, suppress recipient, delete).
+- **Activity**: upcoming scheduled runs (with cancel) and expandable past runs with draft/error details; a run's settings can be reused into Campaign.
+- **Settings**: accounts (Gemini API key, Gmail method), defaults, suppression list, appearance (theme, auto-update), and data/database info.
 
-Common shortcuts: `Ctrl+O` open jobs CSV, `Ctrl+S` save jobs CSV, `Ctrl+R` start run, `Ctrl+.` stop run, `Ctrl+1…5` switch tabs.
+Common shortcuts: `Ctrl+O` open jobs CSV, `Ctrl+S` save jobs CSV, `Ctrl+R` start campaign, `Ctrl+.` stop run, `Ctrl+1…7` switch pages, `Ctrl+Enter` start a campaign.
 
-Window geometry and the selected tab are restored on the next launch.
+Window geometry and the selected page are restored on the next launch.
 
 Where data lives:
 
@@ -290,13 +299,13 @@ Where data lives:
 - **Portable build** (`portable.flag` next to the executable, or `JOB_APPLY_BOT_PORTABLE=1`): everything lives in `data\` next to the executable.
 - **Development**: `data\` in the repo and `.env` in the project root.
 
-Credentials can be saved from the Settings tab or edited in `.env` directly. On Windows the Gemini key and Gmail App Password are stored in the **Windows Credential Manager** when available, falling back to `.env`.
+Credentials can be saved from the Settings page or edited in `.env` directly. On Windows the Gemini key and Gmail App Password are stored in the **Windows Credential Manager** when available, falling back to `.env`.
 
 ### 6.1 Reliability, logs and backups
 
 - Both SQLite databases use WAL mode with indexes, transactional schema migrations (`PRAGMA user_version`) and automatic startup backups in `backups\` (7 kept, per database).
-- The History tab can mark, delete or clear application records; a backup is taken before clearing everything.
-- Runs interrupted by a crash are marked failed on the next launch, and the History tab can reuse a past run's settings.
+- The Tracker page can mark, delete or clear application records; a backup is taken before clearing everything.
+- Runs interrupted by a crash are marked failed on the next launch, and the Activity page can reuse a past run's settings.
 - Rotating logs live in `logs\app.log` (2 MB × 5). Uncaught errors are logged and shown in a crash dialog.
 - Gemini calls retry transient errors with exponential backoff, and evaluations are cached by prompt version + resume + job + model + tone/length.
 - The update check uses this repository's GitHub releases by default. Override `JOB_APPLY_BOT_UPDATE_URL` with a JSON manifest (`{"version", "url", "notes", "assets"}`) or another GitHub API URL, or set it to `off` to disable checks.
@@ -310,7 +319,7 @@ When App Passwords are unavailable (or SMTP is blocked), the app can send throug
 2. Configure the **OAuth consent screen** (External + add yourself as a test user, or Internal for Workspace). In Testing mode Google expires the token after 7 days; publish the app for long-lived tokens.
 3. Create credentials → **OAuth client ID** → **Desktop app**, then download the JSON.
 4. In the app: **Settings → Gmail API (OAuth2)** → select the JSON → **Connect Gmail…** and approve in the browser.
-5. In the **Run** tab choose **Delivery → Gmail API (OAuth)** (or leave it on Auto).
+5. In the **Campaign** page choose **Delivery → Gmail API (OAuth)** (or leave it on Auto).
 
 The OAuth token is stored in `gmail_token.json` inside the app data folder (`%APPDATA%\JobApplyBot` or portable `data\`). The CLI can use it with `--gmail-api --gmail-token <path>`.
 
