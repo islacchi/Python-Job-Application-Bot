@@ -21,8 +21,8 @@ from app.logging_setup import (
 from app.main_window import MainWindow
 from app.settings import AppSettings
 from app.single_instance import SingleInstance
-from app.theme import apply_theme
 from app.version import APP_NAME, __version__
+from ui.theme import apply_theme
 
 
 class CrashReporter(QObject):

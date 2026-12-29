@@ -203,6 +203,39 @@ def test_jobs_tab_duplicate_selected(qapp, context):
     window.close()
 
 
+def test_jobs_tab_autoloads_configured_csv(qapp, context, tmp_path, monkeypatch):
+    from PySide6.QtWidgets import QMessageBox
+
+    header = "company,role,hr_email,job_description\n"
+    primary = tmp_path / "jobs.csv"
+    primary.write_text(
+        header + "Acme,Dev,hr@acme.test,Build\nBeta,QA,qa@beta.test,Test\n",
+        encoding="utf-8",
+    )
+    alternate = tmp_path / "alt.csv"
+    alternate.write_text(header + "Gamma,SRE,sre@gamma.test,Ops\n", encoding="utf-8")
+
+    def _no_dialog(*args, **kwargs):
+        raise AssertionError("startup/autoload must not show modal dialogs")
+
+    monkeypatch.setattr(QMessageBox, "critical", _no_dialog)
+    monkeypatch.setattr(QMessageBox, "warning", _no_dialog)
+
+    window = MainWindow(context)
+    tab = window.jobs_tab
+    assert tab.model.rowCount() == 2
+    assert tab.model.item(0, 0).text() == "Acme"
+
+    context.update_setting("csv_path", str(alternate))
+    assert tab.model.rowCount() == 1
+    assert tab.model.item(0, 0).text() == "Gamma"
+
+    context.update_setting("csv_path", str(tmp_path / "missing.csv"))
+    assert tab.model.rowCount() == 0
+    assert "missing.csv" in tab.status_label.text()
+    window.close()
+
+
 def test_job_description_dialog(qapp):
     from app.widgets.jobs_tab import JobDescriptionDialog
 
@@ -266,9 +299,9 @@ def test_resume_profiles(qapp, context, monkeypatch):
 
 
 def test_run_tab_log_is_capped(qapp, context, monkeypatch):
-    from app.widgets import run_tab as run_tab_module
+    from ui.pages import campaign as campaign_module
 
-    monkeypatch.setattr(run_tab_module, "MAX_LOG_BLOCKS", 5)
+    monkeypatch.setattr(campaign_module, "MAX_LOG_BLOCKS", 5)
     window = MainWindow(context)
     tab = window.run_tab
     for index in range(20):
@@ -465,10 +498,12 @@ def test_run_tab_apply_options(qapp, context):
 
 
 def test_history_pagination(qapp, context, monkeypatch):
-    from app.widgets import history_tab as module
     from src.db import log_application
+    from ui.pages import activity as activity_module
+    from ui.pages import tracker as tracker_module
 
-    monkeypatch.setattr(module, "PAGE_SIZE", 2)
+    monkeypatch.setattr(tracker_module, "PAGE_SIZE", 2)
+    monkeypatch.setattr(activity_module, "PAGE_SIZE", 2)
     for index in range(3):
         log_application(
             context.applications(),
@@ -624,8 +659,17 @@ def test_history_delete_record(qapp, context, monkeypatch):
 def test_settings_has_section_tabs(qapp, context):
     window = MainWindow(context)
     tab = window.settings_tab
-    titles = [tab.inner.tabText(index) for index in range(tab.inner.count())]
-    assert titles == ["General", "Credentials", "Gmail API", "Suppression", "Environment"]
+    titles = [
+        tab.anchor_list.item(index).text()
+        for index in range(tab.anchor_list.count())
+    ]
+    assert titles == [
+        "Accounts",
+        "Defaults",
+        "Suppression list",
+        "Appearance",
+        "Data & updates",
+    ]
     window.close()
 
 
@@ -650,7 +694,7 @@ def test_settings_suppression_add_remove(qapp, context, monkeypatch):
 
 
 def test_settings_theme_toggle(qapp, context, monkeypatch):
-    from app.widgets import settings_tab as module
+    from ui.pages import settings as module
 
     calls = []
     monkeypatch.setattr(module, "apply_theme", lambda app, name: calls.append(name))
@@ -667,11 +711,16 @@ def test_settings_theme_toggle(qapp, context, monkeypatch):
 
 
 def test_history_layout_has_details_group(qapp, context):
-    from PySide6.QtWidgets import QGroupBox
+    from ui.widgets.drawer import Drawer
 
     window = MainWindow(context)
-    groups = window.history_tab.findChildren(QGroupBox)
-    assert any(group.title() == "Selected application" for group in groups)
+    history = window.history_tab
+    assert isinstance(history.drawer, Drawer)
+    assert history.drawer.title() == "Application details"
+    assert history.app_subject is not None
+    assert history.app_body is not None
+    assert history.stage_combo is not None
+    assert history.notes_edit is not None
     window.close()
 
 
@@ -859,11 +908,12 @@ def test_history_tab_lists_applications_and_runs(qapp, context):
 def test_settings_tab_saves_settings(qapp, context):
     window = MainWindow(context)
     tab = window.settings_tab
-    tab.resume_edit.setText("C:/docs/cv.pdf")
+    tab.model_edit.setCurrentText("gemini-test")
     tab.score_spin.setValue(55)
     tab._save_settings()
-    assert context.settings.resume_path == "C:/docs/cv.pdf"
+    assert context.settings.model == "gemini-test"
     assert context.settings.min_score == 55
+    assert database.get_setting(context.history, "app.model") == "gemini-test"
     assert database.get_setting(context.history, "app.min_score") == "55"
     window.close()
 

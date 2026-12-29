@@ -8,6 +8,10 @@ icon_path = project_root / "assets" / "icon.ico"
 version_file = project_root / "installer" / "version_info.txt"
 
 datas = [(str(icon_path), "assets")]
+# The stylesheet is read from disk at runtime by ui.theme.
+theme_qss = project_root / "ui" / "theme" / "theme.qss"
+if theme_qss.exists():
+    datas.append((str(theme_qss), "ui/theme"))
 vendor = project_root / "vendor"
 if vendor.exists():
     datas.append((str(vendor), "vendor"))
