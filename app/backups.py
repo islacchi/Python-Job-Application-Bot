@@ -33,7 +33,14 @@ def _newest(folder: Path, label: str) -> Path | None:
 
 def _target_path(folder: Path, label: str) -> Path:
     stamp = datetime.now().strftime("%Y%m%d-%H%M%S-%f")
-    return folder / f"{label}-{stamp}.db"
+    target = folder / f"{label}-{stamp}.db"
+    counter = 1
+    # Two backups can land in the same clock tick (notably on Windows); never
+    # overwrite an existing backup with an identical timestamp.
+    while target.exists():
+        target = folder / f"{label}-{stamp}.{counter}.db"
+        counter += 1
+    return target
 
 
 def _should_backup(folder: Path, label: str, min_interval_hours: float) -> bool:
