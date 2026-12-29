@@ -1,0 +1,805 @@
+/* ==========================================================================
+   Job Apply Bot — centralized theme
+   Placeholders such as $bg are replaced from ui/theme/tokens.py.
+   ========================================================================== */
+
+QWidget {
+    color: $text;
+    font-family: "Segoe UI Variable", "Segoe UI", "Inter";
+    font-size: 13px;
+}
+
+QMainWindow, QDialog {
+    background-color: $bg;
+}
+
+#AppRoot {
+    background-color: $bg;
+}
+
+/* -- Sidebar ------------------------------------------------------------- */
+#Sidebar {
+    background-color: $panel_alt;
+    border-right: 1px solid $border;
+}
+
+#BrandIcon {
+    background-color: $accent;
+    color: $on_accent;
+    border-radius: 8px;
+    font-size: 16px;
+    font-weight: 700;
+}
+
+#BrandTitle {
+    color: $text;
+    font-size: 15px;
+    font-weight: 600;
+}
+
+#BrandMeta {
+    color: $muted;
+    font-size: 12px;
+}
+
+QPushButton[nav="true"] {
+    background-color: transparent;
+    border: none;
+    border-left: 3px solid transparent;
+    border-radius: 6px;
+    padding: 9px 10px;
+    text-align: left;
+    color: $muted;
+    font-size: 13px;
+}
+
+QPushButton[nav="true"]:hover {
+    background-color: $input;
+    color: $text;
+}
+
+QPushButton[nav="true"]:checked {
+    background-color: $input;
+    color: $text;
+    border-left: 3px solid $accent;
+    font-weight: 600;
+}
+
+QPushButton[nav="true"]:focus {
+    border: 1px solid $accent;
+}
+
+/* -- Typography roles ---------------------------------------------------- */
+QLabel[role="title"] {
+    font-size: 20px;
+    font-weight: 600;
+}
+
+QLabel[role="section"] {
+    font-size: 14px;
+    font-weight: 600;
+}
+
+QLabel[role="body"] {
+    font-size: 13px;
+}
+
+QLabel[role="meta"] {
+    color: $muted;
+    font-size: 12px;
+}
+
+QLabel[muted="true"] {
+    color: $muted;
+}
+
+QLabel[fieldLabel="true"] {
+    color: $muted;
+    font-size: 12px;
+}
+
+QLabel[emptyIcon="true"] {
+    color: $muted;
+    font-size: 30px;
+}
+
+QLabel[emptyTitle="true"] {
+    font-size: 14px;
+    font-weight: 600;
+}
+
+QLabel[emptyMessage="true"] {
+    color: $muted;
+    font-size: 13px;
+}
+
+QLabel[unsaved="true"] {
+    color: $warning;
+    font-size: 12px;
+    font-weight: 600;
+}
+
+QLabel[errorText="true"] {
+    color: $danger;
+    font-size: 12px;
+}
+
+QLabel[successText="true"] {
+    color: $success;
+    font-size: 12px;
+}
+
+QLabel[warningText="true"] {
+    color: $warning;
+    font-size: 12px;
+}
+
+/* -- Surfaces ------------------------------------------------------------ */
+QFrame[card="true"], QFrame[statTile="true"], QFrame[runCard="true"] {
+    background-color: $panel;
+    border: 1px solid $border;
+    border-radius: 8px;
+}
+
+QFrame[statTile="true"] {
+    min-height: 84px;
+}
+
+QFrame[statTile="true"] QLabel, QFrame[card="true"] QLabel {
+    background-color: transparent;
+}
+
+QFrame[profileCard="true"] {
+    background-color: $panel_alt;
+    border: 1px solid $border;
+    border-radius: 6px;
+}
+
+QFrame[profileCard="true"]:hover {
+    background-color: $input;
+    border-color: $border_strong;
+}
+
+QFrame[profileCard="true"][selected="true"] {
+    background-color: $selection;
+    border: 1px solid $accent;
+}
+
+QFrame[profileCard="true"] QLabel {
+    background-color: transparent;
+}
+
+QFrame[divider="true"] {
+    background-color: $border;
+    border: none;
+    max-height: 1px;
+    min-height: 1px;
+}
+
+QFrame[drawer="true"] {
+    background-color: $panel;
+    border-left: 1px solid $border_strong;
+}
+
+QFrame[pathField="true"] {
+    background-color: $input;
+    border: 1px solid $border;
+    border-radius: 6px;
+}
+
+QFrame[pathField="true"]:hover {
+    border: 1px solid $border_strong;
+}
+
+QFrame[pathField="true"] QLabel {
+    background-color: transparent;
+}
+
+QFrame[pathField="true"][readOnly="true"] {
+    background-color: $panel_alt;
+}
+
+QFrame[segmented="true"] {
+    background-color: $panel_alt;
+    border: 1px solid $border;
+    border-radius: 7px;
+}
+
+QFrame[segmentContainer="true"] {
+    background-color: transparent;
+    border: none;
+}
+
+QFrame[checklistRow="true"] {
+    background-color: transparent;
+    border: none;
+}
+
+QFrame[runItemRow="true"] {
+    background-color: transparent;
+    border: none;
+    border-bottom: 1px solid $border;
+}
+
+QFrame[runItemRow="true"]:last-child {
+    border-bottom: none;
+}
+
+QFrame[dialogDanger="true"] {
+    border: 1px solid $danger;
+}
+
+/* -- Buttons ------------------------------------------------------------- */
+QPushButton, QToolButton {
+    background-color: $input;
+    color: $text;
+    border: 1px solid $border;
+    border-radius: 6px;
+    padding: 6px 12px;
+    min-height: 20px;
+}
+
+QPushButton:hover, QToolButton:hover {
+    background-color: $input_hover;
+    border-color: $border_strong;
+}
+
+QPushButton:pressed, QToolButton:pressed {
+    background-color: $border;
+}
+
+QPushButton:focus, QToolButton:focus {
+    border: 1px solid $accent;
+}
+
+QPushButton:disabled, QToolButton:disabled {
+    color: $disabled;
+    background-color: transparent;
+    border-color: $border;
+}
+
+QPushButton[variant="primary"] {
+    background-color: $accent;
+    border: 1px solid $accent;
+    color: $on_accent;
+    font-weight: 600;
+}
+
+QPushButton[variant="primary"]:hover {
+    background-color: $accent_hover;
+    border-color: $accent_hover;
+}
+
+QPushButton[variant="primary"]:pressed {
+    background-color: $accent_pressed;
+    border-color: $accent_pressed;
+}
+
+QPushButton[variant="primary"]:focus {
+    border: 2px solid $text;
+}
+
+QPushButton[variant="primary"]:disabled {
+    background-color: $input;
+    border-color: $border;
+    color: $disabled;
+}
+
+QPushButton[variant="ghost"], QToolButton[variant="ghost"] {
+    background-color: transparent;
+    border: 1px solid transparent;
+    color: $text;
+}
+
+QPushButton[variant="ghost"]:hover, QToolButton[variant="ghost"]:hover {
+    background-color: $input;
+    border-color: $border;
+}
+
+QPushButton[variant="ghost"]:focus, QToolButton[variant="ghost"]:focus {
+    border: 1px solid $accent;
+}
+
+QPushButton[variant="danger"] {
+    background-color: transparent;
+    border: 1px solid transparent;
+    color: $danger;
+}
+
+QPushButton[variant="danger"]:hover {
+    background-color: $input;
+    border-color: $border;
+    color: $danger_hover;
+}
+
+QPushButton[variant="danger"]:focus {
+    border: 1px solid $danger;
+}
+
+QPushButton[variant="danger"]:disabled {
+    color: $disabled;
+    background-color: transparent;
+    border-color: transparent;
+}
+
+QPushButton[variant="dangerFilled"] {
+    background-color: $danger;
+    border: 1px solid $danger;
+    color: $on_danger;
+    font-weight: 600;
+}
+
+QPushButton[variant="dangerFilled"]:hover {
+    background-color: $danger_hover;
+    border-color: $danger_hover;
+}
+
+QPushButton[variant="link"] {
+    background-color: transparent;
+    border: none;
+    color: $accent;
+    padding: 2px 4px;
+    min-height: 16px;
+}
+
+QPushButton[variant="link"]:hover {
+    color: $accent_hover;
+    text-decoration: underline;
+}
+
+QPushButton[variant="link"]:focus {
+    border: 1px solid $accent;
+}
+
+QPushButton[segment="true"] {
+    background-color: transparent;
+    border: 1px solid transparent;
+    border-radius: 5px;
+    padding: 5px 12px;
+    min-height: 18px;
+    color: $muted;
+}
+
+QPushButton[segment="true"]:hover {
+    color: $text;
+    border-color: transparent;
+    background-color: transparent;
+}
+
+QPushButton[segment="true"]:checked {
+    background-color: $input;
+    color: $text;
+    border: 1px solid $border_strong;
+    font-weight: 600;
+}
+
+QPushButton[segment="true"]:focus {
+    border: 1px solid $accent;
+}
+
+QPushButton[filterChip="true"] {
+    background-color: transparent;
+    border: 1px solid $border;
+    border-radius: 13px;
+    padding: 4px 11px;
+    min-height: 16px;
+    color: $muted;
+    font-size: 12px;
+}
+
+QPushButton[filterChip="true"]:hover {
+    background-color: $input;
+    color: $text;
+}
+
+QPushButton[filterChip="true"]:checked {
+    background-color: $selection;
+    border: 1px solid $accent;
+    color: $text;
+    font-weight: 600;
+}
+
+QPushButton[filterChip="true"]:focus {
+    border: 1px solid $accent;
+}
+
+QToolButton[iconButton="true"] {
+    background-color: transparent;
+    border: 1px solid transparent;
+    border-radius: 6px;
+    padding: 4px 6px;
+    color: $muted;
+    font-size: 14px;
+}
+
+QToolButton[iconButton="true"]:hover {
+    background-color: $input;
+    border-color: $border;
+    color: $text;
+}
+
+QToolButton[iconButton="true"]:focus {
+    border: 1px solid $accent;
+}
+
+QToolButton[iconButton="true"]::menu-indicator {
+    image: none;
+    width: 0px;
+}
+
+/* -- Inputs -------------------------------------------------------------- */
+QLineEdit, QPlainTextEdit, QTextEdit, QSpinBox, QDoubleSpinBox, QComboBox,
+QDateEdit, QDateTimeEdit {
+    background-color: $input;
+    color: $text;
+    border: 1px solid $border;
+    border-radius: 6px;
+    padding: 6px 8px;
+    selection-background-color: $accent;
+    selection-color: $on_accent;
+}
+
+QLineEdit:hover, QPlainTextEdit:hover, QTextEdit:hover, QSpinBox:hover,
+QDoubleSpinBox:hover, QComboBox:hover, QDateEdit:hover, QDateTimeEdit:hover {
+    border-color: $border_strong;
+}
+
+QLineEdit:focus, QPlainTextEdit:focus, QTextEdit:focus, QSpinBox:focus,
+QDoubleSpinBox:focus, QComboBox:focus, QDateEdit:focus, QDateTimeEdit:focus {
+    border: 1px solid $accent;
+}
+
+QLineEdit:disabled, QPlainTextEdit:disabled, QTextEdit:disabled, QSpinBox:disabled,
+QDoubleSpinBox:disabled, QComboBox:disabled, QDateEdit:disabled, QDateTimeEdit:disabled {
+    color: $disabled;
+    background-color: $panel_alt;
+}
+
+QLineEdit:read-only, QPlainTextEdit:read-only, QTextEdit:read-only {
+    background-color: $panel_alt;
+}
+
+QComboBox {
+    padding-right: 24px;
+}
+
+QComboBox::drop-down {
+    subcontrol-origin: padding;
+    subcontrol-position: center right;
+    width: 22px;
+    border: none;
+    background: transparent;
+}
+
+QComboBox QAbstractItemView {
+    background-color: $panel;
+    color: $text;
+    border: 1px solid $border_strong;
+    border-radius: 6px;
+    padding: 4px;
+    selection-background-color: $input;
+    selection-color: $text;
+    outline: 0;
+}
+
+QSpinBox::up-button, QSpinBox::down-button,
+QDoubleSpinBox::up-button, QDoubleSpinBox::down-button {
+    width: 16px;
+    border: none;
+    background: transparent;
+}
+
+QCheckBox, QRadioButton {
+    spacing: 8px;
+    color: $text;
+    background-color: transparent;
+}
+
+QCheckBox:focus, QRadioButton:focus {
+    color: $accent;
+}
+
+/* -- Tables & lists ------------------------------------------------------ */
+QTableWidget, QTableView, QListWidget {
+    background-color: $panel;
+    alternate-background-color: $panel_alt;
+    color: $text;
+    border: 1px solid $border;
+    border-radius: 8px;
+    gridline-color: $border;
+    selection-background-color: $selection;
+    selection-color: $text;
+    outline: 0;
+}
+
+QTableWidget:focus, QTableView:focus, QListWidget:focus {
+    border: 1px solid $accent;
+}
+
+QTableWidget::item, QTableView::item {
+    padding: 5px 6px;
+    border: none;
+}
+
+QTableWidget::item:selected, QTableView::item:selected {
+    background-color: $selection;
+    color: $text;
+}
+
+QHeaderView {
+    background-color: transparent;
+}
+
+QHeaderView::section {
+    background-color: $panel_alt;
+    color: $muted;
+    border: none;
+    border-bottom: 1px solid $border;
+    padding: 7px 8px;
+    font-size: 12px;
+    font-weight: 600;
+}
+
+QTableCornerButton::section {
+    background-color: $panel_alt;
+    border: none;
+    border-bottom: 1px solid $border;
+}
+
+QListWidget {
+    padding: 4px;
+}
+
+QListWidget::item {
+    padding: 7px 8px;
+    border-radius: 6px;
+    color: $text;
+}
+
+QListWidget::item:hover {
+    background-color: $input;
+}
+
+QListWidget::item:selected {
+    background-color: $selection;
+    color: $text;
+}
+
+QListWidget[anchorList="true"] {
+    background-color: transparent;
+    border: none;
+}
+
+QListWidget[anchorList="true"]::item {
+    padding: 8px 10px;
+    border-radius: 6px;
+    color: $muted;
+}
+
+QListWidget[anchorList="true"]::item:selected {
+    background-color: $input;
+    color: $text;
+}
+
+/* -- Scroll areas & scrollbars ------------------------------------------ */
+QScrollArea {
+    background-color: transparent;
+    border: none;
+}
+
+QScrollArea > QWidget > QWidget {
+    background-color: transparent;
+}
+
+QAbstractScrollArea::corner {
+    background-color: transparent;
+}
+
+QScrollBar:vertical {
+    background-color: transparent;
+    width: 10px;
+    margin: 2px;
+}
+
+QScrollBar::handle:vertical {
+    background-color: $border_strong;
+    border-radius: 4px;
+    min-height: 28px;
+}
+
+QScrollBar::handle:vertical:hover {
+    background-color: $muted;
+}
+
+QScrollBar:horizontal {
+    background-color: transparent;
+    height: 10px;
+    margin: 2px;
+}
+
+QScrollBar::handle:horizontal {
+    background-color: $border_strong;
+    border-radius: 4px;
+    min-width: 28px;
+}
+
+QScrollBar::handle:horizontal:hover {
+    background-color: $muted;
+}
+
+QScrollBar::add-line, QScrollBar::sub-line {
+    width: 0px;
+    height: 0px;
+    background: none;
+    border: none;
+}
+
+QScrollBar::add-page, QScrollBar::sub-page {
+    background: transparent;
+}
+
+/* -- Splitter ------------------------------------------------------------ */
+QSplitter::handle {
+    background-color: $border;
+}
+
+QSplitter::handle:horizontal {
+    width: 1px;
+}
+
+QSplitter::handle:vertical {
+    height: 1px;
+}
+
+/* -- Progress ------------------------------------------------------------ */
+QProgressBar {
+    background-color: $input;
+    border: none;
+    border-radius: 4px;
+    min-height: 8px;
+    max-height: 8px;
+    text-align: center;
+    color: transparent;
+}
+
+QProgressBar::chunk {
+    background-color: $accent;
+    border-radius: 4px;
+}
+
+/* -- Menus, status bar, tooltips ---------------------------------------- */
+QMenuBar {
+    background-color: $bg;
+    color: $text;
+    border-bottom: 1px solid $border;
+    padding: 2px 6px;
+}
+
+QMenuBar::item {
+    background-color: transparent;
+    padding: 5px 10px;
+    border-radius: 4px;
+}
+
+QMenuBar::item:selected {
+    background-color: $input;
+}
+
+QMenuBar::item:pressed {
+    background-color: $border;
+}
+
+QMenu {
+    background-color: $panel;
+    color: $text;
+    border: 1px solid $border_strong;
+    padding: 6px;
+    border-radius: 8px;
+}
+
+QMenu::item {
+    padding: 6px 24px 6px 12px;
+    border-radius: 4px;
+    background-color: transparent;
+}
+
+QMenu::item:selected {
+    background-color: $input;
+}
+
+QMenu::item:disabled {
+    color: $disabled;
+}
+
+QMenu::separator {
+    height: 1px;
+    background-color: $border;
+    margin: 5px 8px;
+}
+
+QStatusBar {
+    background-color: $panel_alt;
+    border-top: 1px solid $border;
+    color: $muted;
+}
+
+QStatusBar::item {
+    border: none;
+}
+
+QStatusBar QLabel {
+    color: $muted;
+    font-size: 12px;
+    padding: 0px 4px;
+}
+
+#ActivityLabel {
+    color: $text;
+    font-size: 12px;
+}
+
+QToolTip {
+    background-color: $panel;
+    color: $text;
+    border: 1px solid $border_strong;
+    padding: 5px 7px;
+    font-size: 12px;
+}
+
+/* -- Dialogs ------------------------------------------------------------- */
+QMessageBox {
+    background-color: $panel;
+}
+
+QMessageBox QLabel {
+    color: $text;
+    font-size: 13px;
+}
+
+QDialogButtonBox QPushButton {
+    min-width: 76px;
+}
+
+QGroupBox {
+    border: 1px solid $border;
+    border-radius: 8px;
+    margin-top: 10px;
+    padding-top: 8px;
+    color: $text;
+}
+
+QGroupBox::title {
+    subcontrol-origin: margin;
+    left: 10px;
+    padding: 0 4px;
+    color: $muted;
+    font-weight: 600;
+}
+
+QTabWidget::pane {
+    border: 1px solid $border;
+    border-radius: 8px;
+    top: -1px;
+}
+
+QTabBar::tab {
+    background: transparent;
+    color: $muted;
+    padding: 7px 12px;
+    border: none;
+    border-bottom: 2px solid transparent;
+}
+
+QTabBar::tab:selected {
+    color: $text;
+    border-bottom: 2px solid $accent;
+    font-weight: 600;
+}
+
+QTabBar::tab:hover {
+    color: $text;
+}
+
+QProgressDialog {
+    background-color: $panel;
+}
